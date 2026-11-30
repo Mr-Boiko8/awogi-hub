@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Awogi HUB</title>
+<style>
+:root{--bg:#eef2f5;--card:#fff;--ink:#14202b;--mute:#5d6b78;--line:#d8e0e6;--brand:#0f6b5c;--brand-ink:#fff;--warn:#b4531c;--ok:#1f7a45}
+@media (prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222b;--ink:#e8eef2;--mute:#93a3b0;--line:#2a3743;--brand:#2fb59d;--brand-ink:#06201b;--warn:#f0a468;--ok:#5fcf8c}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.hidden{display:none!important}
+/* вхід */
+#login{min-height:100vh;display:grid;place-items:center;padding:24px}
+.login-box{width:100%;max-width:400px}
+.logo{font-size:44px;font-weight:800;letter-spacing:-1.5px;margin:0 0 4px}
+.logo span{color:var(--brand)}
+.sub{color:var(--mute);margin:0 0 28px}
+label{display:block;font-weight:600;margin:16px 0 6px}
+input{width:100%;padding:16px;font-size:18px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.btn{display:block;width:100%;border:0;border-radius:16px;padding:20px;font-size:20px;font-weight:700;background:var(--brand);color:var(--brand-ink)}
+.btn:disabled{opacity:.6}
+.err{color:var(--warn);font-weight:600;min-height:24px;margin:14px 0}
+/* шапка */
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px 0;padding-top:max(10px,env(safe-area-inset-top))}
+.top{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.brand{font-size:22px;font-weight:800;letter-spacing:-.5px}
+.brand span{color:var(--brand)}
+.who{display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap}
+.who b{font-size:15px}
+.pill{border:1px solid var(--line);border-radius:99px;padding:3px 10px;color:var(--mute);font-size:13px}
+.pill.on{color:var(--ok);border-color:var(--ok)}
+.out{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:8px 14px;font-weight:600}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:8px;scrollbar-width:none}
+nav button{flex:0 0 auto;border:0;background:transparent;color:var(--mute);padding:12px 16px;font-size:16px;font-weight:600;border-bottom:3px solid transparent}
+nav button.on{color:var(--brand);border-bottom-color:var(--brand)}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+.empty{padding:48px 16px;text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:18px}
+/* головна */
+h1{font-size:28px;margin:4px 0 4px;letter-spacing:-.5px}
+.date{color:var(--mute);margin:0 0 18px}
+.bigprint{width:100%;border:0;border-radius:22px;padding:34px 20px;font-size:28px;font-weight:800;background:var(--brand);color:var(--brand-ink);margin-bottom:16px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.card h2{font-size:17px;margin:0 0 12px}
+.bar{height:14px;border-radius:9px;background:var(--line);overflow:hidden;margin:10px 0 6px}
+.bar i{display:block;height:100%;background:var(--brand)}
+.big{font-size:40px;font-weight:800;letter-spacing:-1px}
+.task{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.task:first-of-type{border-top:0}
+.chk{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-size:16px}
+.task.done .chk{background:var(--ok);border-color:var(--ok);color:#fff}
+.task.done span{color:var(--mute);text-decoration:line-through}
+.shift{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
+.shift:first-of-type{border-top:0}
+.mute{color:var(--mute);font-size:14px}
+.test{font-size:13px;color:var(--mute);margin-top:18px}
+</style>
+</head>
+<body>
+
+<section id="login" class="hidden">
+  <div class="login-box">
+    <h1 class="logo">Awogi <span>HUB</span></h1>
+    <p class="sub">Увійдіть, щоб почати роботу</p>
+    <label for="fio">ПІБ</label>
+    <input id="fio" autocomplete="username" autocapitalize="words" placeholder="Прізвище Ім’я По батькові">
+    <label for="pw">Пароль</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <div class="err" id="loginErr" role="alert"></div>
+    <button class="btn" id="loginBtn">Увійти</button>
+  </div>
+</section>
+
+<section id="app" class="hidden">
+  <header>
+    <div class="top">
+      <div class="brand">Awogi <span>HUB</span></div>
+      <div class="who">
+        <span class="pill" id="printerPill">Принтер: не підключено</span>
+        <span><b id="uName"></b> <span class="mute" id="uRole"></span></span>
+        <button class="out" id="logoutBtn">Вийти</button>
+      </div>
+    </div>
+    <nav id="tabs"></nav>
+  </header>
+  <main>
+    <div id="tab-home"></div>
+    <div id="tab-print" class="hidden"><div id="print-root"></div></div>
+    <div id="tab-gh" class="hidden"><div class="empty">Розділ ГХ: незабаром</div></div>
+    <div id="tab-tasks" class="hidden"><div class="empty">Завдання: незабаром</div></div>
+    <div id="tab-reports" class="hidden"><div class="empty">Звіти: незабаром</div></div>
+    <div id="tab-rating" class="hidden"><div class="empty">Рейтинг: незабаром</div></div>
+  </main>
+</section>
+
+<script src="config.js"></script>
+<script src="print.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TABS = [["home","Головна"],["print","Друк"],["gh","ГХ"],["tasks","Завдання"],["reports","Звіти"],["rating","Рейтинг"]];
+const KEY = "awogi_hub_token";
+let token = null;
+try { token = localStorage.getItem(KEY); } catch (e) {}
+function setToken(t){ token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} }
+
+async function api(action, data) {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(Object.assign({ action, token }, data || {}))
+  });
+  const j = await res.json();
+  if (!j.ok) { const e = new Error(j.error || "Помилка"); e.code = j.code; throw e; }
+  return j.data;
+}
+
+function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidden", x !== id)); }
+
+function openTab(id) {
+  TABS.forEach(([k]) => $("#tab-"+k).classList.toggle("hidden", k !== id));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === id));
+  if (id === "print") HubPrint.mount($("#print-root"));
+  window.scrollTo(0, 0);
+}
+
+function buildTabs() {
+  $("#tabs").innerHTML = TABS.map(([k,n]) => `<button data-k="${k}">${n}</button>`).join("");
+  $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) openTab(b.dataset.k); };
+}
+
+HubPrint.onStatus = (text, on) => { const p = $("#printerPill"); p.textContent = text; p.classList.toggle("on", !!on); };
+
+function renderHome(h, user) {
+  const pct = h.plan.goal ? Math.min(100, Math.round(h.plan.done / h.plan.goal * 100)) : 0;
+  $("#tab-home").innerHTML = `
+    <h1>Доброго дня, ${esc(user.name.split(" ")[1] || user.name)}</h1>
+    <p class="date">${esc(h.date)}</p>
+    <button class="bigprint" id="goPrint">Друкувати стікер</button>
+    <div class="grid">
+      <div class="card"><h2>План на зміну</h2>
+        <div class="big">${pct}%</div>
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="mute">${esc(h.plan.title)}: ${h.plan.done} з ${h.plan.goal}</div></div>
+      <div class="card"><h2>Мій рейтинг</h2>
+        <div class="big">${esc(h.rating.place)} місце</div>
+        <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>
+      <div class="card"><h2>Завдання на сьогодні</h2>
+        ${h.tasks.map(t => `<div class="task ${t.done ? "done" : ""}"><div class="chk">${t.done ? "✓" : ""}</div><span>${esc(t.title)}</span></div>`).join("")}</div>
+      <div class="card"><h2>Хто на зміні</h2>
+        ${h.shift.map(s => `<div class="shift"><span>${esc(s.name)}</span><span class="mute">${esc(s.hours)}</span></div>`).join("")}</div>
+    </div>
+    ${h.test ? '<p class="test">Показано тестові дані. Таблиці підключимо наступним кроком.</p>' : ""}`;
+  $("#goPrint").onclick = () => openTab("print");
+}
+
+async function enter() {
+  const me = await api("me");
+  $("#uName").textContent = me.name;
+  $("#uRole").textContent = me.role;
+  buildTabs();
+  show("app");
+  openTab("home");
+  renderHome(await api("home"), me);
+}
+
+async function boot() {
+  if (!token) return show("login");
+  try { await enter(); }
+  catch (e) {
+    if (e.code === "AUTH") { setToken(null); show("login"); }
+    else { show("login"); $("#loginErr").textContent = "Немає зв’язку з сервером. Перевірте інтернет і оновіть сторінку."; }
+  }
+}
+
+async function doLogin() {
+  const btn = $("#loginBtn"), err = $("#loginErr");
+  err.textContent = ""; btn.disabled = true; btn.textContent = "Вхід…";
+  try {
+    const r = await api("login", { fio: $("#fio").value, password: $("#pw").value });
+    setToken(r.token); $("#pw").value = "";
+    await enter();
+  } catch (e) { err.textContent = e.message; }
+  btn.disabled = false; btn.textContent = "Увійти";
+}
+
+$("#loginBtn").onclick = doLogin;
+$("#pw").onkeydown = e => { if (e.key === "Enter") doLogin(); };
+$("#logoutBtn").onclick = async () => { try { await api("logout"); } catch (e) {} setToken(null); show("login"); };
+boot();
+</script>
+</body>
+</html>
