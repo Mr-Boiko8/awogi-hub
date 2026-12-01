@@ -64,6 +64,12 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 .scanbar{padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff;background:#000}
 .sug{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:var(--card);color:var(--ink);padding:12px;font-size:16px}
 .sug small{display:block;color:var(--mute)}
+.frow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.frow span{flex:1}
+.frow input{width:130px;flex:none;text-align:right;padding:12px;font-size:18px}
+.seg{display:flex;gap:8px}
+.seg button{flex:1}
+.btn.alt.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 .test{font-size:13px;color:var(--mute);margin-top:18px}
 </style>
 </head>
@@ -101,7 +107,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
     <div id="tab-st" class="hidden"><div id="st-root"></div></div>
     <div id="tab-check" class="hidden"><div class="empty">Перевірка: розділ для оцінювань. Налаштуємо наступним кроком.</div></div>
     <div id="tab-tasks" class="hidden"><div class="empty">Завдання: незабаром</div></div>
-    <div id="tab-reports" class="hidden"><div class="empty">Звіти: незабаром</div></div>
+    <div id="tab-reports" class="hidden"><div id="reports-root"></div></div>
     <div id="tab-users" class="hidden"><div id="users-root"></div></div>
     <div id="tab-rating" class="hidden"><div class="empty">Рейтинг: незабаром</div></div>
   </main>
@@ -112,6 +118,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="users.js"></script>
 <script src="st.js"></script>
+<script src="reports.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -133,7 +140,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); HubPrint.reset(); HubUsers.reset(); HubST.reset(); show("login"); }
+function authLost(){ setToken(null); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); show("login"); }
 function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidden", x !== id)); }
 
 function openTab(id) {
@@ -142,6 +149,7 @@ function openTab(id) {
   if (id === "print") HubPrint.mount($("#print-root"));
   if (id === "users") HubUsers.mount($("#users-root"));
   if (id === "st") HubST.mount($("#st-root"));
+  if (id === "reports") HubReports.mount($("#reports-root"));
   window.scrollTo(0, 0);
 }
 
@@ -152,17 +160,20 @@ function buildTabs() {
 
 HubPrint.onStatus = (text, on) => { const p = $("#printerPill"); p.textContent = text; p.classList.toggle("on", !!on); };
 
+function planCard(p) {
+  const body = p.items
+    ? p.items.map(i => `<div class="shift"><span>${esc(i.label)}</span><b>${esc(i.plan)}</b></div>`).join("")
+    : `<div class="mute">${esc(p.error || "Плану немає")}</div>`;
+  return `<div class="card"><h2>План на зміну ${esc(p.shift)}</h2><div class="mute" style="margin:-6px 0 8px">${esc(p.date)}</div>${body}</div>`;
+}
+
 function renderHome(h, user) {
-  const pct = h.plan.goal ? Math.min(100, Math.round(h.plan.done / h.plan.goal * 100)) : 0;
   $("#tab-home").innerHTML = `
     <h1>Доброго дня, ${esc(user.name.split(" ")[1] || user.name)}</h1>
     <p class="date">${esc(h.date)}</p>
     <button class="bigprint" id="goPrint">Друкувати стікер</button>
     <div class="grid">
-      <div class="card"><h2>План на зміну</h2>
-        <div class="big">${pct}%</div>
-        <div class="bar"><i style="width:${pct}%"></i></div>
-        <div class="mute">${esc(h.plan.title)}: ${h.plan.done} з ${h.plan.goal}</div></div>
+      ${planCard(h.plan)}
       <div class="card"><h2>Мій рейтинг</h2>
         <div class="big">${esc(h.rating.place)} місце</div>
         <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>
@@ -171,7 +182,7 @@ function renderHome(h, user) {
       <div class="card"><h2>Хто на зміні</h2>
         ${h.shift.map(s => `<div class="shift"><span>${esc(s.name)}</span><span class="mute">${esc(s.hours)}</span></div>`).join("")}</div>
     </div>
-    ${h.test ? '<p class="test">Показано тестові дані. Таблиці підключимо наступним кроком.</p>' : ""}`;
+    ${h.test ? '<p class="test">План реальний. Рейтинг, завдання й хто на зміні поки тестові.</p>' : ""}`;
   $("#goPrint").onclick = () => openTab("print");
 }
 
