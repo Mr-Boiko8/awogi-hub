@@ -1,5 +1,6 @@
 // team.js — вкладка «Команда», картка працівника та «Хто на зміні» на головній
 const HubTeam = (() => {
+  const VERSION = 3;
   const MONTHS = ["Січень","Лютий","Березень","Квітень","Травень","Червень","Липень","Серпень","Вересень","Жовтень","Листопад","Грудень"];
   const WEEK = ["Пн","Вт","Ср","Чт","Пт","Сб","Нд"];
 
@@ -37,6 +38,7 @@ const HubTeam = (() => {
     .tm-legend span{border:1px solid var(--line);border-radius:8px;padding:3px 9px}
     .tm-title{margin:22px 0 10px;font-size:18px}
     .tm-away{margin-top:12px}
+    .tm-sub{margin:16px 0 8px;font-size:15px}
     .tm-overlay{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);overflow:auto;-webkit-overflow-scrolling:touch;padding:16px;padding-top:max(16px,env(safe-area-inset-top))}
     .tm-sheet{max-width:640px;margin:0 auto;background:var(--bg);color:var(--ink);border-radius:20px;padding:16px}
     .tm-close{position:sticky;top:0;z-index:1;display:block;margin:0 0 10px auto;min-height:46px;padding:10px 18px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-weight:700}
@@ -114,12 +116,18 @@ const HubTeam = (() => {
 
   function homeHtml() {
     let body = status();
-    if (data) {
-      body += data.warning
-        ? `<div class="mute">${esc(data.warning)}</div>`
-        : cards(onShift(data.today), data.today, "На сьогодні змін у графіку немає.");
+    if (data && data.warning) {
+      body += `<div class="mute">${esc(data.warning)}</div>`;
+    } else if (data) {
+      const tomorrow = data.today + 1;
+      body += `<h3 class="tm-sub">Сьогодні, ${pad(data.today)}.${pad(data.month)}</h3>`;
+      body += cards(onShift(data.today), data.today, "На сьогодні змін у графіку немає.");
+      body += '<h3 class="tm-sub">Завтра</h3>';
+      body += tomorrow > daysInMonth()
+        ? '<div class="mute">Завтра вже наступний місяць: його графіка в таблиці ще немає.</div>'
+        : cards(onShift(tomorrow), tomorrow, "На завтра змін у графіку немає.");
     }
-    return `<div class="card team-home"><h2>Хто на зміні <span class="mute">${esc(data ? data.date : "")}</span></h2>${body}</div>`;
+    return `<div class="card team-home"><h2>Хто на зміні</h2>${body}</div>`;
   }
 
   // ---------- Вкладка: графік місяця ----------
@@ -145,16 +153,26 @@ const HubTeam = (() => {
       ${cards(onShift(picked), picked, "На цей день змін у графіку немає.")}${away}`;
   }
 
+  // Усі працівники: спочатку ті, хто сьогодні на зміні
+  function peopleHtml() {
+    if (!data.today) return cards(data.people, 0, "В аркуші Team немає працівників.");
+    const working = onShift(data.today);
+    const others = data.people.filter(p => !working.includes(p));
+    return `<h2 class="tm-title">Сьогодні на зміні (${working.length})</h2>
+      ${cards(working, data.today, "На сьогодні змін у графіку немає.")}
+      ${others.length ? `<h2 class="tm-title">Не на зміні (${others.length})</h2>${cards(others, data.today, "")}` : ""}`;
+  }
+
   function tabHtml() {
     let body = status();
     if (data) {
       if (data.warning) body += `<div class="err">${esc(data.warning)}</div>`;
       const tab = (key, text) => `<button type="button" data-view="${key}" class="${view === key ? "on" : ""}">${text}</button>`;
       body += `<div class="tm-switch">${tab("people", `Працівники (${data.people.length})`)}${tab("month", "Графік на місяць")}</div>`;
-      body += view === "month" ? monthHtml() : cards(data.people, data.today, "В аркуші Team немає працівників.");
+      body += view === "month" ? monthHtml() : peopleHtml();
     }
     return `<div class="team-head">
-        <div><h1>Команда</h1><p class="date">${esc(data ? data.date : "")}</p></div>
+        <div><h1>Команда</h1><p class="date">${esc(data ? data.date : "")} · версія ${VERSION}</p></div>
         <button class="btn alt sm" data-refresh>Оновити</button>
       </div><div class="team-tab">${body}</div>`;
   }
@@ -275,6 +293,9 @@ const HubTeam = (() => {
     try {
       const result = await api("team");
       if (started !== version) return;
+      if (!result.people.every(p => Array.isArray(p.days))) {
+        throw new Error("в Apps Script ще стара версія Team. Зробіть «Нова версія» розгортання");
+      }
       // новий день або місяць — знову вибираємо сьогодні
       if (!data || data.date !== result.date || data.month !== result.month) picked = result.today || 1;
       data = result;
