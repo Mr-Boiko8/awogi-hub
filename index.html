@@ -138,7 +138,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
     <div id="tab-gh" class="hidden"><div class="empty">Розділ ГХ: незабаром</div></div>
     <div id="tab-st" class="hidden"><div id="st-root"></div></div>
     <div id="tab-check" class="hidden"><div class="empty">Перевірка: розділ для оцінювань. Налаштуємо наступним кроком.</div></div>
-    <div id="tab-tasks" class="hidden"><div class="empty">Завдання: незабаром</div></div>
+    <div id="tab-tasks" class="hidden"><div id="tasks-root"></div></div>
     <div id="tab-team" class="hidden"><div id="team-root"></div></div>
     <div id="tab-reports" class="hidden"><div id="reports-root"></div></div>
     <div id="tab-users" class="hidden"><div id="users-root"></div></div>
@@ -152,6 +152,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="users.js"></script>
 <script src="st.js"></script>
 <script src="reports.js"></script>
+<script src="tasks.js"></script>
 <script src="team.js?v=3"></script>
 <script src="fact.js?v=2"></script>
 <script>
@@ -178,7 +179,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTeam.reset(); HubFact.reset(); show("login"); }
+function authLost(){ setToken(null); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubFact.reset(); show("login"); }
 function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidden", x !== id)); }
 
 function openTab(id) {
@@ -188,14 +189,17 @@ function openTab(id) {
   if (id === "users") HubUsers.mount($("#users-root"));
   if (id === "st") HubST.mount($("#st-root"));
   if (id === "reports") HubReports.mount($("#reports-root"));
+  if (id === "tasks") HubTasks.mount($("#tasks-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
   if (id === "home" && $("#home-team")) HubTeam.home($("#home-team"));
   if (id === "home" && $("#home-fact")) HubFact.home($("#home-fact"));
+  if (id === "home" && $("#home-tasks")) HubTasks.home($("#home-tasks"));
   window.scrollTo(0, 0);
 }
 
 function buildTabs() {
-  const list = PHONE ? [TABS[0], ["settings","Налаштування"], ...TABS.slice(1)] : TABS;
+  // На телефоні «Налаштування» стоять у самому кінці
+  const list = PHONE ? TABS.concat([["settings","Налаштування"]]) : TABS;
   $("#tabs").innerHTML = list.map(([k,n]) => `<button data-k="${k}">${n}</button>`).join("");
   $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) openTab(b.dataset.k); };
 }
@@ -213,18 +217,19 @@ function renderHome(h, user) {
       <div class="card"><h2>Мій рейтинг</h2>
         <div class="big">${esc(h.rating.place)} місце</div>
         <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>
-      <div class="card"><h2>Завдання на сьогодні</h2>
-        ${h.tasks.map(t => `<div class="task ${t.done ? "done" : ""}"><div class="chk">${t.done ? "✓" : ""}</div><span>${esc(t.title)}</span></div>`).join("")}</div>
+      <div class="card"><h2>Мої завдання</h2><div id="home-tasks"></div></div>
     </div>
     <div id="home-team"></div>
-    ${h.test ? '<p class="test">План і зміна реальні. Рейтинг і завдання поки тестові.</p>' : ""}`;
+    ${h.test ? '<p class="test">План і зміна реальні. Рейтинг поки тестовий.</p>' : ""}`;
   $("#goPrint").onclick = () => openTab("print");
   HubTeam.home($("#home-team"));
   HubFact.home($("#home-fact"));
+  HubTasks.home($("#home-tasks"));
 }
 
 async function enter() {
   const me = await api("me");
+  window.ME = me;
   $("#uName").textContent = me.name;
   $("#uRole").textContent = ({ "оператор": "Оператор", "адмін": "Адмін", "менеджер азс": "Менеджер АЗС" })[me.role] || me.role;
   TABS = me.role === "менеджер азс" ? BASE_TABS.concat([["check","Перевірка"],["users","Працівники"]]) : BASE_TABS;
