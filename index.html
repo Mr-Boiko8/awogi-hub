@@ -134,6 +134,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="st.js"></script>
 <script src="reports.js"></script>
 <script src="team.js?v=3"></script>
+<script src="fact.js?v=1"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -155,7 +156,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTeam.reset(); show("login"); }
+function authLost(){ setToken(null); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTeam.reset(); HubFact.reset(); show("login"); }
 function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidden", x !== id)); }
 
 function openTab(id) {
@@ -167,6 +168,7 @@ function openTab(id) {
   if (id === "reports") HubReports.mount($("#reports-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
   if (id === "home" && $("#home-team")) HubTeam.home($("#home-team"));
+  if (id === "home" && $("#home-fact")) HubFact.home($("#home-fact"));
   window.scrollTo(0, 0);
 }
 
@@ -177,20 +179,13 @@ function buildTabs() {
 
 HubPrint.onStatus = (text, on) => { const p = $("#printerPill"); p.textContent = text; p.classList.toggle("on", !!on); };
 
-function planCard(p) {
-  const body = p.items
-    ? p.items.map(i => `<div class="shift"><span>${esc(i.label)}</span><b>${esc(i.plan)}</b></div>`).join("")
-    : `<div class="mute">${esc(p.error || "Плану немає")}</div>`;
-  return `<div class="card"><h2>План на зміну ${esc(p.shift)}</h2><div class="mute" style="margin:-6px 0 8px">${esc(p.date)}</div>${body}</div>`;
-}
-
 function renderHome(h, user) {
   $("#tab-home").innerHTML = `
     <h1>Доброго дня, ${esc(user.name.split(" ")[1] || user.name)}</h1>
     <p class="date">${esc(h.date)}</p>
     <button class="bigprint" id="goPrint">Друкувати стікер</button>
+    <div id="home-fact"></div>
     <div class="grid">
-      ${planCard(h.plan)}
       <div class="card"><h2>Мій рейтинг</h2>
         <div class="big">${esc(h.rating.place)} місце</div>
         <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>
@@ -201,6 +196,7 @@ function renderHome(h, user) {
     ${h.test ? '<p class="test">План і зміна реальні. Рейтинг і завдання поки тестові.</p>' : ""}`;
   $("#goPrint").onclick = () => openTab("print");
   HubTeam.home($("#home-team"));
+  HubFact.home($("#home-fact"));
 }
 
 async function enter() {
