@@ -1,6 +1,6 @@
 // st.js: вкладка СТ. Код, назва або сканування штрихкоду, кількість, кінцевий термін, примітка.
 window.HubST = (function () {
-  let root = null, catalog = null, recent = [], reader = null, sending = false;
+  let root = null, catalog = null, recent = [], sending = false;
   const q = id => root.querySelector("#" + id);
   const digits = s => String(s || "").replace(/\D/g, "").replace(/^0+/, "");
 
@@ -28,7 +28,8 @@ window.HubST = (function () {
     <div id="stRecent"></div>
     <div class="scanwrap hidden" id="stScanWrap">
       <video id="stVideo" playsinline muted></video>
-      <div class="scanbar"><span>Наведіть камеру на штрихкод</span><button class="btn sm alt" id="stClose" style="color:#fff;border-color:#888">Закрити</button></div>
+      <div style="position:absolute;left:6%;right:6%;top:36%;height:24%;border:3px solid #2fb59d;border-radius:14px;pointer-events:none"></div>
+      <div class="scanbar"><span id="stHint">Наведіть камеру на штрихкод</span><button class="btn sm alt" id="stClose" style="color:#fff;border-color:#888">Закрити</button></div>
     </div>`;
 
   function flash(text, bad) { const m = q("stMsg"); m.textContent = text; m.style.color = bad ? "var(--warn)" : "var(--ok)"; }
@@ -86,24 +87,77 @@ window.HubST = (function () {
     }
   }
 
-  async function startScan() {
-    if (!window.ZXing) { flash("Сканер не завантажився. Перевірте інтернет і оновіть сторінку.", true); return; }
-    q("stScanWrap").classList.remove("hidden");
-    const Z = ZXing, hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF]);
+  // Сканер: власний цикл. Спочатку вбудований BarcodeDetector (якщо є), далі ZXing по трьох
+  // областях кадру (середня смуга, весь кадр, вертикальна смуга з поворотом).
+  let stream = null, scanning = false, zx = null;
+  const FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function makeZX() {
+    if (!(window.ZXing && ZXing.MultiFormatReader && ZXing.HTMLCanvasElementLuminanceSource)) return null;
+    const Z = ZXing, hints = new Map(), F = Z.BarcodeFormat;
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF]);
     hints.set(Z.DecodeHintType.TRY_HARDER, true);
-    reader = new Z.BrowserMultiFormatReader(hints, 300);
+    const r = new Z.MultiFormatReader(); r.setHints(hints); return r;
+  }
+
+  function zxDecode(v, c, ctx, pass) {
+    const vw = v.videoWidth, vh = v.videoHeight;
+    let sx = 0, sy = 0, sw = vw, sh = vh;
+    if (pass === 0) { sy = vh * 0.25; sh = vh * 0.5; }
+    if (pass === 2) { sx = vw * 0.25; sw = vw * 0.5; }
+    const k = Math.min(1, 900 / Math.max(sw, sh));
+    const w = Math.round(sw * k), h = Math.round(sh * k);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (pass === 2) { c.width = h; c.height = w; ctx.translate(h, 0); ctx.rotate(Math.PI / 2); }
+    else { c.width = w; c.height = h; }
+    ctx.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
     try {
-      await reader.decodeFromConstraints(
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
-        q("stVideo"),
-        res => { if (res) { const t = res.getText(); stopScan(); if (navigator.vibrate) navigator.vibrate(80); onScanned(t); } });
-    } catch (e) { stopScan(); flash("Немає доступу до камери: " + (e.message || e.name), true); }
+      const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c)));
+      return zx.decode(bmp).getText();
+    } catch (e) { return null; }
+  }
+
+  async function startScan() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { flash("Камера недоступна в цьому браузері", true); return; }
+    let native = null;
+    if (window.BarcodeDetector) { try { native = new BarcodeDetector({ formats: FORMATS }); } catch (e) {} }
+    zx = makeZX();
+    if (!native && !zx) { flash("Сканер не завантажився. Перевірте інтернет і оновіть сторінку.", true); return; }
+
+    q("stScanWrap").classList.remove("hidden");
+    q("stHint").textContent = "Наведіть камеру на штрихкод";
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    } catch (e) { stopScan(); flash("Немає доступу до камери: " + (e.message || e.name), true); return; }
+
+    const v = q("stVideo");
+    v.setAttribute("playsinline", ""); v.muted = true; v.srcObject = stream;
+    try { await v.play(); } catch (e) {}
+    try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
+
+    scanning = true;
+    const c = document.createElement("canvas"), ctx = c.getContext("2d", { willReadFrequently: true });
+    const t0 = Date.now(); let pass = 0;
+    while (scanning) {
+      if (v.readyState >= 2 && v.videoWidth) {
+        let text = null;
+        try {
+          if (native) { const r = await native.detect(v); if (r.length) text = r[0].rawValue; }
+          if (!text && zx) { text = zxDecode(v, c, ctx, pass % 3); pass++; }
+        } catch (e) {}
+        if (text && scanning) { stopScan(); if (navigator.vibrate) navigator.vibrate(80); onScanned(text); return; }
+      }
+      if (Date.now() - t0 > 10000) q("stHint").textContent = "Тримайте код у рамці, 10–20 см від камери, без відблисків";
+      await sleep(100);
+    }
   }
 
   function stopScan() {
-    if (reader) { try { reader.reset(); } catch (e) {} reader = null; }
-    q("stScanWrap").classList.add("hidden");
+    scanning = false;
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (root) { const v = q("stVideo"); if (v) v.srcObject = null; q("stScanWrap").classList.add("hidden"); }
   }
 
   async function submit() {
