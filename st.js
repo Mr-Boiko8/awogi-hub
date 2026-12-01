@@ -186,19 +186,116 @@ window.HubST = (function () {
       `<div class="shift"><span>${esc(r.name)}${r.note ? ' <span class="mute">(' + esc(r.note) + ")</span>" : ""}</span><span class="mute">${esc(r.qty)} шт · до ${esc(r.date.split("-").reverse().join("."))}</span></div>`).join("") + "</div>" : "";
   }
 
+  /* ---------- меню та список термінів ---------- */
+  const MENU = `<div id="stMenu">
+      <h1>СТ</h1>
+      <button class="btn" data-go="add" style="margin-top:14px">Додати термін придатності</button>
+      <button class="btn alt" data-go="list" style="margin-top:12px">Список термінів придатності</button>
+    </div>`;
+  const BACK = '<button class="btn sm alt" data-go="menu" style="margin-bottom:14px">← Назад</button>';
+  const LIST_SHELL = `${BACK}
+    <div class="team-head" style="margin-bottom:10px"><h1 style="margin:0">Терміни придатності</h1><button class="btn sm alt" id="stReload">Оновити</button></div>
+    <input id="stSearch" placeholder="Пошук за назвою або кодом" autocomplete="off">
+    <div class="stl-chips" id="stChips"></div>
+    <div class="err" id="stListMsg" role="status" style="margin:6px 0;min-height:0"></div>
+    <div class="card" id="stRows" style="padding:4px 16px"></div>`;
+  let items = null, lfilter = "all", lquery = "";
+
+  (function listCss() {
+    const st = document.createElement("style");
+    st.textContent = `
+      .stl-chips{display:flex;gap:8px;overflow-x:auto;margin:12px 0 6px;scrollbar-width:none}
+      .stl-chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:99px;padding:9px 14px;font-weight:600}
+      .stl-chip.on{background:var(--tint);color:var(--brand);border-color:var(--brand)}
+      .stl{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}
+      .stl:first-child{border-top:0}
+      .stl-main{min-width:0}
+      .stl-main b{overflow-wrap:anywhere}
+      .stl-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+      .stl-d{font-weight:800;font-size:15px;white-space:nowrap}
+      .stl-d.ok{color:var(--ok)}.stl-d.warn{color:var(--warn)}.stl-d.bad{color:var(--bad)}
+      .stl-disc{border:1px solid var(--line);background:transparent;color:var(--mute);border-radius:99px;padding:6px 12px;font-weight:700;font-size:14px}
+      .stl-disc.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}`;
+    document.head.appendChild(st);
+  })();
+
+  const dmy = iso => iso ? iso.split("-").reverse().join(".") : "—";
+  const lmsg = (t, bad) => { const m = q("stListMsg"); if (m) { m.textContent = t; m.style.color = bad ? "var(--warn)" : "var(--ok)"; } };
+  const LF = {
+    all: () => true, expired: i => i.days !== null && i.days < 0,
+    soon: i => i.days !== null && i.days >= 0 && i.days <= 3, disc: i => i.discount };
+
+  function dayInfo(d) {
+    if (d === null) return { t: "без дати", c: "" };
+    if (d < 0) return { t: "прострочено на " + (-d) + " дн", c: "bad" };
+    if (d === 0) return { t: "сьогодні", c: "bad" };
+    return { t: d + " дн", c: d <= 3 ? "warn" : "ok" };
+  }
+
+  function renderList() {
+    if (!items) return;
+    const cnt = f => items.filter(LF[f]).length;
+    q("stChips").innerHTML = [["all", "Усі"], ["expired", "Прострочені"], ["soon", "До 3 днів"], ["disc", "Зі знижкою"]]
+      .map(([k, n]) => `<button class="stl-chip${lfilter === k ? " on" : ""}" data-lf="${k}">${n} (${cnt(k)})</button>`).join("");
+    const w = lquery.toLocaleLowerCase("uk");
+    const shown = items.map((it, i) => ({ it, i })).filter(x => LF[lfilter](x.it) &&
+      (!w || x.it.name.toLocaleLowerCase("uk").includes(w) || x.it.code.toLowerCase().includes(w)))
+      .sort((a, b) => (a.it.days === null) - (b.it.days === null) || a.it.days - b.it.days || a.it.name.localeCompare(b.it.name, "uk"));
+    q("stRows").innerHTML = shown.length ? shown.map(({ it, i }) => {
+      const d = dayInfo(it.days);
+      return `<div class="stl"><div class="stl-main"><b>${esc(it.name)}</b>
+        <div class="mute">${it.code ? esc(it.code) + " · " : ""}${esc(it.qty)} шт · до ${dmy(it.date)}${it.note ? " · " + esc(it.note) : ""}</div></div>
+        <div class="stl-side"><span class="stl-d ${d.c}">${d.t}</span>
+        <button class="stl-disc${it.discount ? " on" : ""}" data-disc="${i}" aria-pressed="${it.discount}">−20%</button></div></div>`;
+    }).join("") : '<div class="mute" style="padding:16px 0">Нічого не знайдено</div>';
+  }
+
+  async function loadList() {
+    lmsg("");
+    if (!items) q("stRows").innerHTML = '<div class="mute" style="padding:16px 0">Завантаження…</div>';
+    try { items = await api("stList"); renderList(); }
+    catch (e) { q("stRows").innerHTML = '<div class="mute" style="padding:16px 0">' + esc(e.message) + "</div>"; }
+  }
+
+  async function toggleDisc(i) {
+    const it = items[i], on = !it.discount;
+    it.discount = on; renderList();
+    try { await api("stDiscount", { row: it.row, name: it.name, on: on }); }
+    catch (e) { it.discount = !on; renderList(); lmsg(e.message, true); }
+  }
+
+  function go(view) {
+    if (view !== "add") stopScan();
+    q("stMenu").classList.toggle("hidden", view !== "menu");
+    q("stAddView").classList.toggle("hidden", view !== "add");
+    q("stListView").classList.toggle("hidden", view !== "list");
+    if (view === "add" && !catalog) loadCatalog();
+    if (view === "list") loadList();
+    window.scrollTo(0, 0);
+  }
+
   return {
     mount(el) {
       if (root !== el) {
-        root = el; root.innerHTML = HTML;
+        root = el;
+        root.innerHTML = MENU + `<div id="stAddView" class="hidden">${BACK}${HTML}</div><div id="stListView" class="hidden">${LIST_SHELL}</div>`;
         q("stName").addEventListener("input", onName);
         q("stCode").addEventListener("input", onCode);
         q("stBar").addEventListener("input", onBarcode);
         q("stScan").onclick = startScan;
         q("stClose").onclick = stopScan;
         q("stAdd").onclick = submit;
+        q("stSearch").addEventListener("input", e => { lquery = e.target.value.trim(); renderList(); });
+        q("stReload").onclick = loadList;
+        root.addEventListener("click", e => {
+          const b = e.target.closest("[data-go],[data-lf],[data-disc]"); if (!b) return;
+          if (b.dataset.go) go(b.dataset.go);
+          else if (b.dataset.lf) { lfilter = b.dataset.lf; renderList(); }
+          else toggleDisc(Number(b.dataset.disc));
+        });
       }
-      if (!catalog) loadCatalog();
+      go("menu");
     },
-    reset() { if (root) { stopScan(); root.innerHTML = ""; root = null; } catalog = null; recent = []; }
+    reset() { if (root) { stopScan(); root.innerHTML = ""; root = null; } catalog = null; recent = []; items = null; lfilter = "all"; lquery = ""; }
   };
 })();
