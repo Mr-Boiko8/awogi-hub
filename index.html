@@ -78,6 +78,10 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 .seg button{flex:1}
 .btn.alt.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 .test{font-size:13px;color:var(--mute);margin-top:18px}
+/* телефон: без принтера, ПІБ і «Вийти» вгорі */
+.phone .who{display:none}
+.me-name{font-size:22px;font-weight:800;overflow-wrap:anywhere}
+.me .btn{margin-top:20px}
 /* команда */
 .team-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
 #home-team{margin-top:14px}
@@ -122,6 +126,14 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
   </header>
   <main>
     <div id="tab-home"></div>
+    <div id="tab-settings" class="hidden">
+      <h1>Налаштування</h1>
+      <div class="card me">
+        <div class="me-name" id="sName"></div>
+        <div class="mute" id="sRole"></div>
+        <button class="btn" id="settingsLogout">Вийти</button>
+      </div>
+    </div>
     <div id="tab-print" class="hidden"><div id="print-root"></div></div>
     <div id="tab-gh" class="hidden"><div class="empty">Розділ ГХ: незабаром</div></div>
     <div id="tab-st" class="hidden"><div id="st-root"></div></div>
@@ -148,6 +160,9 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp
 const BASE_TABS = [["home","Головна"],["print","Друк"],["gh","ГХ"],["st","СТ"],["tasks","Завдання"],["team","Команда"],["reports","Звіти"],["rating","Рейтинг"]];
 let TABS = BASE_TABS;
 const KEY = "awogi_hub_token";
+// Телефон визначаємо за коротшою стороною екрана (поворот не впливає)
+const PHONE = Math.min(screen.width, screen.height) < 600;
+document.documentElement.classList.toggle("phone", PHONE);
 let token = null;
 try { token = localStorage.getItem(KEY); } catch (e) {}
 function setToken(t){ token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} }
@@ -180,7 +195,8 @@ function openTab(id) {
 }
 
 function buildTabs() {
-  $("#tabs").innerHTML = TABS.map(([k,n]) => `<button data-k="${k}">${n}</button>`).join("");
+  const list = PHONE ? [TABS[0], ["settings","Налаштування"], ...TABS.slice(1)] : TABS;
+  $("#tabs").innerHTML = list.map(([k,n]) => `<button data-k="${k}">${n}</button>`).join("");
   $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) openTab(b.dataset.k); };
 }
 
@@ -212,6 +228,8 @@ async function enter() {
   $("#uName").textContent = me.name;
   $("#uRole").textContent = ({ "оператор": "Оператор", "адмін": "Адмін", "менеджер азс": "Менеджер АЗС" })[me.role] || me.role;
   TABS = me.role === "менеджер азс" ? BASE_TABS.concat([["check","Перевірка"],["users","Працівники"]]) : BASE_TABS;
+  $("#sName").textContent = $("#uName").textContent;
+  $("#sRole").textContent = $("#uRole").textContent;
   buildTabs();
   show("app");
   openTab("home");
@@ -241,6 +259,7 @@ async function doLogin() {
 $("#loginBtn").onclick = doLogin;
 $("#pw").onkeydown = e => { if (e.key === "Enter") doLogin(); };
 $("#logoutBtn").onclick = async () => { try { await api("logout"); } catch (e) {} authLost(); };
+$("#settingsLogout").onclick = $("#logoutBtn").onclick;
 boot();
 </script>
 </body>
