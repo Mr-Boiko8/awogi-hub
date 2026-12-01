@@ -101,17 +101,20 @@ window.HubST = (function () {
     const r = new Z.MultiFormatReader(); r.setHints(hints); return r;
   }
 
+  // Проходи розпізнавання: смуга по центру в повній роздільності + центральний квадрат під різними кутами.
+  const D = Math.PI / 180;
+  const PASSES = [0, 90, 25, -25, 45, -45, 65, -65, 10, -10].map((deg, i) => ({ a: deg * D, band: i === 0 }));
+
   function zxDecode(v, c, ctx, pass) {
-    const vw = v.videoWidth, vh = v.videoHeight;
-    let sx = 0, sy = 0, sw = vw, sh = vh;
-    if (pass === 0) { sy = vh * 0.25; sh = vh * 0.5; }
-    if (pass === 2) { sx = vw * 0.25; sw = vw * 0.5; }
-    const k = Math.min(1, 900 / Math.max(sw, sh));
-    const w = Math.round(sw * k), h = Math.round(sh * k);
+    const vw = v.videoWidth, vh = v.videoHeight, P = PASSES[pass];
+    let cw, ch, k;
+    if (P.band) { k = Math.min(1, 1600 / vw); cw = Math.round(vw * k); ch = Math.round(vh * 0.6 * k); }
+    else { const S = Math.min(vw, vh); k = Math.min(1, 1000 / S); cw = ch = Math.round(S * k); }
+    c.width = cw; c.height = ch;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (pass === 2) { c.width = h; c.height = w; ctx.translate(h, 0); ctx.rotate(Math.PI / 2); }
-    else { c.width = w; c.height = h; }
-    ctx.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cw, ch);
+    ctx.translate(cw / 2, ch / 2); ctx.rotate(P.a); ctx.scale(k, k);
+    ctx.drawImage(v, -vw / 2, -vh / 2);
     try {
       const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c)));
       return zx.decode(bmp).getText();
@@ -145,12 +148,12 @@ window.HubST = (function () {
         let text = null;
         try {
           if (native) { const r = await native.detect(v); if (r.length) text = r[0].rawValue; }
-          if (!text && zx) { text = zxDecode(v, c, ctx, pass % 3); pass++; }
+          if (!text && zx) { text = zxDecode(v, c, ctx, pass % PASSES.length); pass++; }
         } catch (e) {}
         if (text && scanning) { stopScan(); if (navigator.vibrate) navigator.vibrate(80); onScanned(text); return; }
       }
       if (Date.now() - t0 > 10000) q("stHint").textContent = "Тримайте код у рамці, 10–20 см від камери, без відблисків";
-      await sleep(100);
+      await sleep(30);
     }
   }
 
