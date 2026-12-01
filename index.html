@@ -222,13 +222,13 @@ function renderHome(h, user) {
     </div>
     <div id="home-fact"></div>
     <div class="grid">
-      <div class="card"><h2>Мій рейтинг</h2>
+      ${user.role === "менеджер азс" ? "" : `<div class="card"><h2>Мій рейтинг</h2>
         <div class="big">${esc(h.rating.place)} місце</div>
-        <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>
+        <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>`}
       <div class="card"><h2>Мої завдання</h2><div id="home-tasks"></div></div>
     </div>
     <div id="home-team"></div>
-    ${h.test ? '<p class="test">План і зміна реальні. Рейтинг поки тестовий.</p>' : ""}`;
+    ${h.test && user.role !== "менеджер азс" ? '<p class="test">План і зміна реальні. Рейтинг поки тестовий.</p>' : ""}`;
   $("#goPrint").onclick = () => openTab("print");
   HubTeam.home($("#home-team"));
   factHome();
