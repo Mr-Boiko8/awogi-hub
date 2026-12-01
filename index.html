@@ -56,6 +56,9 @@ h1{font-size:28px;margin:4px 0 4px;letter-spacing:-.5px}
 .shift{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
 .shift:first-of-type{border-top:0}
 .mute{color:var(--mute);font-size:14px}
+select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.btn.sm{width:auto;display:inline-block;padding:12px 16px;font-size:15px;border-radius:12px;flex:none}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .test{font-size:13px;color:var(--mute);margin-top:18px}
 </style>
 </head>
@@ -92,16 +95,19 @@ h1{font-size:28px;margin:4px 0 4px;letter-spacing:-.5px}
     <div id="tab-gh" class="hidden"><div class="empty">Розділ ГХ: незабаром</div></div>
     <div id="tab-tasks" class="hidden"><div class="empty">Завдання: незабаром</div></div>
     <div id="tab-reports" class="hidden"><div class="empty">Звіти: незабаром</div></div>
+    <div id="tab-users" class="hidden"><div id="users-root"></div></div>
     <div id="tab-rating" class="hidden"><div class="empty">Рейтинг: незабаром</div></div>
   </main>
 </section>
 
 <script src="config.js"></script>
 <script src="print.js"></script>
+<script src="users.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const TABS = [["home","Головна"],["print","Друк"],["gh","ГХ"],["tasks","Завдання"],["reports","Звіти"],["rating","Рейтинг"]];
+const BASE_TABS = [["home","Головна"],["print","Друк"],["gh","ГХ"],["tasks","Завдання"],["reports","Звіти"],["rating","Рейтинг"]];
+let TABS = BASE_TABS;
 const KEY = "awogi_hub_token";
 let token = null;
 try { token = localStorage.getItem(KEY); } catch (e) {}
@@ -118,13 +124,14 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); HubPrint.reset(); show("login"); }
+function authLost(){ setToken(null); HubPrint.reset(); HubUsers.reset(); show("login"); }
 function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidden", x !== id)); }
 
 function openTab(id) {
-  TABS.forEach(([k]) => $("#tab-"+k).classList.toggle("hidden", k !== id));
+  document.querySelectorAll("[id^=tab-]").forEach(el => el.classList.toggle("hidden", el.id !== "tab-" + id));
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === id));
   if (id === "print") HubPrint.mount($("#print-root"));
+  if (id === "users") HubUsers.mount($("#users-root"));
   window.scrollTo(0, 0);
 }
 
@@ -162,6 +169,7 @@ async function enter() {
   const me = await api("me");
   $("#uName").textContent = me.name;
   $("#uRole").textContent = me.role;
+  TABS = me.role === "власник" ? BASE_TABS.concat([["users","Працівники"]]) : BASE_TABS;
   buildTabs();
   show("app");
   openTab("home");
