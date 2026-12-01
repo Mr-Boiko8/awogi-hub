@@ -157,7 +157,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const BASE_TABS = [["home","Головна"],["print","Друк"],["gh","ГХ"],["st","СТ"],["tasks","Завдання"],["team","Команда"],["reports","Звіти"],["rating","Рейтинг"]];
+const BASE_TABS = [["home","Головна"],["st","СТ"],["gh","ГХ"],["reports","Звіти"],["tasks","Завдання"],["team","Команда"],["rating","Рейтинг"]];
 let TABS = BASE_TABS;
 const KEY = "awogi_hub_token";
 // Телефон визначаємо за коротшою стороною екрана (поворот не впливає)
