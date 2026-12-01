@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Awogi HUB</title>
 <style>
-:root{--bg:#eef2f5;--card:#fff;--ink:#14202b;--mute:#5d6b78;--line:#d8e0e6;--brand:#0f6b5c;--brand-ink:#fff;--warn:#b4531c;--ok:#1f7a45}
-@media (prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222b;--ink:#e8eef2;--mute:#93a3b0;--line:#2a3743;--brand:#2fb59d;--brand-ink:#06201b;--warn:#f0a468;--ok:#5fcf8c}}
+:root{--bg:#eef2f5;--card:#fff;--ink:#14202b;--mute:#5d6b78;--line:#d8e0e6;--brand:#0f6b5c;--brand-ink:#fff;--warn:#b4531c;--bad:#c0392b;--ok:#1f7a45}
+@media (prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222b;--ink:#e8eef2;--mute:#93a3b0;--line:#2a3743;--brand:#2fb59d;--brand-ink:#06201b;--warn:#f0a468;--bad:#ff8a7a;--ok:#5fcf8c}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{font:inherit;cursor:pointer}
@@ -114,10 +114,11 @@ async function api(action, data) {
     body: JSON.stringify(Object.assign({ action, token }, data || {}))
   });
   const j = await res.json();
-  if (!j.ok) { const e = new Error(j.error || "Помилка"); e.code = j.code; throw e; }
+  if (!j.ok) { if (j.code === "AUTH" && action !== "login") authLost(); const e = new Error(j.error || "Помилка"); e.code = j.code; throw e; }
   return j.data;
 }
 
+function authLost(){ setToken(null); HubPrint.reset(); show("login"); }
 function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidden", x !== id)); }
 
 function openTab(id) {
@@ -189,7 +190,7 @@ async function doLogin() {
 
 $("#loginBtn").onclick = doLogin;
 $("#pw").onkeydown = e => { if (e.key === "Enter") doLogin(); };
-$("#logoutBtn").onclick = async () => { try { await api("logout"); } catch (e) {} setToken(null); show("login"); };
+$("#logoutBtn").onclick = async () => { try { await api("logout"); } catch (e) {} authLost(); };
 boot();
 </script>
 </body>
