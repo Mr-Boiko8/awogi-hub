@@ -27,7 +27,9 @@ const HubFact = (() => {
     .fc-pct{font-weight:800;color:var(--warn)}
     .fc-num{font-size:20px}
     .fc-ctl{display:flex;gap:6px}
-    .fc-ctl button{flex:none;width:52px;height:52px;border:0;border-radius:12px;font-size:28px;font-weight:800;line-height:1;background:var(--brand);color:var(--brand-ink);touch-action:manipulation}
+    .fc-ctl button{position:relative;flex:none;width:52px;height:52px;padding:0;border:0;border-radius:12px;font-size:0;-webkit-appearance:none;appearance:none;background:var(--brand);color:var(--brand-ink);touch-action:manipulation}
+    .fc-ctl button::before,.fc-ctl button[data-sign="1"]::after{content:"";position:absolute;left:50%;top:50%;width:22px;height:4px;margin:-2px 0 0 -11px;border-radius:2px;background:currentColor}
+    .fc-ctl button[data-sign="1"]::after{transform:rotate(90deg)}
     .fc-ctl button.minus{background:var(--line);color:var(--ink)}
     .fc-ctl input{flex:1;width:0;min-width:0;height:52px;padding:4px;text-align:center;font-size:20px}
     .fc-left{font-size:22px;font-weight:800}
