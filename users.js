@@ -1,6 +1,6 @@
 // users.js: вкладка "Працівники" (лише для власника).
 window.HubUsers = (function () {
-  const ROLES = ["оператор", "адмін", "власник"];
+  const ROLES = [["оператор", "Оператор"], ["адмін", "Адмін"], ["менеджер азс", "Менеджер АЗС"]];
   let root = null, list = [], notice = null;
   const q = id => root.querySelector("#" + id);
 
@@ -10,7 +10,7 @@ window.HubUsers = (function () {
   }
 
   function roleSelect(cur, attrs) {
-    return `<select ${attrs}>` + ROLES.map(r => `<option${r === cur ? " selected" : ""}>${r}</option>`).join("") + "</select>";
+    return `<select ${attrs}>` + ROLES.map(r => `<option value="${r[0]}"${r[0] === cur ? " selected" : ""}>${r[1]}</option>`).join("") + "</select>";
   }
 
   function render() {
