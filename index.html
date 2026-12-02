@@ -34,6 +34,7 @@ header{position:sticky;top:0;z-index:5;background:var(--card);box-shadow:var(--s
 .who b{font-size:15px}
 .pill{border:1px solid var(--line);border-radius:99px;padding:3px 10px;color:var(--mute);font-size:13px}
 .pill.on{color:var(--ok);border-color:var(--ok)}
+.ver{font-size:12px;color:var(--mute)}
 .out{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:8px 14px;font-weight:600}
 nav{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:10px;scrollbar-width:none}
 nav button{flex:0 0 auto;border:0;border-radius:99px;background:transparent;color:var(--mute);padding:11px 16px;font-size:16px;font-weight:600}
@@ -117,6 +118,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
     <div class="top">
       <div class="brand">Awogi <span>HUB</span></div>
       <div class="who">
+        <span class="ver" id="appVer"></span>
         <span class="pill" id="printerPill">Принтер: не підключено</span>
         <span><b id="uName"></b> <span class="mute" id="uRole"></span></span>
         <button class="out" id="logoutBtn">Вийти</button>
@@ -212,6 +214,8 @@ function buildTabs() {
   $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) openTab(b.dataset.k); };
 }
 
+// Версія = дата й час останнього оновлення сторінки на сервері (Київ)
+try { const d = new Date(document.lastModified); if (!isNaN(d)) $("#appVer").textContent = "v " + d.toLocaleString("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", ""); } catch (e) {}
 HubPrint.onStatus = (text, on) => { const p = $("#printerPill"); p.textContent = text; p.classList.toggle("on", !!on); };
 
 function renderHome(h, user) {
