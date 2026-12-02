@@ -11,7 +11,7 @@ window.HubPrint = (function () {
   let x6Device = null, x6Tx = null, printing = false, stopRequested = false;
   let manualTime = false, userClosed = false, reconnecting = false;
 
-  const label = { w: 24, h: 14, gap: 2, shift: 0 };
+  const label = { w: 24, h: 14, gap: 3, shift: 0, feedOut: 17, textW: 22, textH: 12 };
   try { Object.assign(label, JSON.parse(localStorage.getItem('wogLabel') || '{}')); } catch (e) {}
   const dots = mm => Math.round(mm * 8);
   const $ = id => root.querySelector('#' + id);
@@ -137,6 +137,13 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       <div><label for="labelGap">Проміжок, мм</label><input type="number" id="labelGap" min="0" max="10" step="0.125"></div>
       <div><label for="labelShift">Зсув вправо (+) / вліво (−), мм</label><input type="number" id="labelShift" min="-14" max="14" step="0.5"></div>
     </div>
+    <div class="row">
+      <div><label for="labelTextW">Текст: ширина, мм</label><input type="number" id="labelTextW" min="10" max="48" step="0.5"></div>
+      <div><label for="labelTextH">Текст: висота, мм</label><input type="number" id="labelTextH" min="6" max="40" step="0.5"></div>
+    </div>
+    <label for="labelFeedOut">Прокрутка після друку, мм (0 = вимкнено)</label>
+    <input type="number" id="labelFeedOut" min="0" max="40" step="0.5">
+    <p class="small">Крок етикетки (висота + проміжок): <b id="stepHint"></b>. Після друку папір просувається на ціле число кроків, щоб остання етикетка вийшла з принтера, а наступна не зсунулась. Вкажіть відстань від голівки до лінії відриву: до одного кроку просувається один крок.</p>
     <button class="btn secondary" id="frameButton" disabled>Надрукувати 3 рамки</button>
     <div class="row">
       <button class="btn secondary feed" data-dots="8" disabled>Підсунути 1 мм</button>
@@ -271,8 +278,11 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     const canvas = document.createElement('canvas');
     canvas.width = dots(label.w); canvas.height = dots(label.h);
     const ctx = canvas.getContext('2d');
-    const k = Math.min(canvas.width / 192, canvas.height / 112);
-    const max = canvas.width - 8;
+    // Поле тексту (за замовчуванням 22 × 12 мм) по центру етикетки
+    const bw = Math.min(canvas.width, dots(label.textW)), bh = Math.min(canvas.height, dots(label.textH));
+    const bx = Math.floor((canvas.width - bw) / 2), by = Math.floor((canvas.height - bh) / 2);
+    const k = Math.min(bw / 192, bh / 110);
+    const max = bw - 2;
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#000'; ctx.textBaseline = 'top'; ctx.textAlign = 'center';
     const font = size => { ctx.font = `bold ${size}px Arial`; };
@@ -304,12 +314,12 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       lines[1] += '…';
     }
 
-    const top = Math.max(0, Math.floor((canvas.height - 110 * k) / 2));
+    const top = by + Math.max(0, Math.floor((bh - 110 * k) / 2));
     const at = y => top + Math.round(y * k);
-    const center = canvas.width / 2;
+    const center = bx + bw / 2;
     const nameY = lines.length === 1 ? 11 : 0;
     lines.forEach((line, i) => ctx.fillText(line, center, at(nameY + i * 22)));
-    ctx.fillRect(4, at(46), max, 2);
+    ctx.fillRect(bx + 1, at(46), max, 2);
 
     function row(text, y, startSize) {
       let s = Math.round(startSize * k);
@@ -400,9 +410,14 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       for (let i = 0; i < 3; i++) {
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, frame.width, frame.height);
         ctx.fillStyle = '#fff'; ctx.fillRect(3, 3, frame.width - 6, frame.height - 6);
+        const bw = Math.min(frame.width, dots(label.textW)), bh = Math.min(frame.height, dots(label.textH));
+        ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+        ctx.strokeRect((frame.width - bw) / 2 + 0.5, (frame.height - bh) / 2 + 0.5, bw - 1, bh - 1);
+        ctx.setLineDash([]);
         ctx.fillStyle = '#000'; ctx.fillText(String(i + 1), frame.width / 2, frame.height / 2);
         await sendRows(canvasToPackedRows(placeOnStrip(frame)));
       }
+      await feedAfterPrint();
     }, 'Рамки передано. Виміряйте зсув.');
   }
 
@@ -412,6 +427,20 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       blank.set([0x1d, 0x76, 0x30, 0x00, 0x30, 0x00, 0x01, 0x00], 0);
       for (let i = 0; i < count; i++) await writeBlePacket(blank);
     }, 'Папір підсунуто');
+  }
+
+  // Після завдання просуваємо папір так, щоб остання етикетка вийшла за лінію відриву.
+  // Кількість рядків кратна кроку етикетки (висота + проміжок), щоб не збити вирівнювання.
+  async function feedAfterPrint() {
+    const mm = Number(label.feedOut) || 0;
+    if (mm <= 0) return;
+    const pitch = dots(label.h) + dots(label.gap);
+    const total = Math.ceil(dots(mm) / pitch) * pitch;
+    const blank = new Uint8Array(56);
+    blank.set([0x1d, 0x76, 0x30, 0x00, 0x30, 0x00, 0x01, 0x00], 0);
+    $('printProgress').textContent = 'Прокрутка паперу...';
+    for (let i = 0; i < total; i++) await writeBlePacket(blank);
+    await delay(300);
   }
 
   async function openX6(device) {
@@ -485,6 +514,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     return runPrinterJob(async () => {
       const m = new Date();
       await sendLabel({ name: 'WOG LABEL TEST', term: 24, unit: 'години' }, m, new Date(m.getTime() + 24 * 3600000));
+      await feedAfterPrint();
     }, 'Дані тестової етикетки передано. Перевірте друк.');
   }
 
@@ -518,6 +548,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
         completed++;
         $('progressBar').style.width = (completed / quantity * 100) + '%';
       }
+      if (completed > 0) await feedAfterPrint();
       if (stopRequested) status = 'Зупинено користувачем; передано копій: ' + completed;
       $('printProgress').textContent = 'Передано: ' + completed + ' з ' + quantity;
     } catch (e) {
@@ -573,11 +604,12 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   }
 
   /* ---------- налаштування етикетки ---------- */
-  const LIMITS = { w: [20, 48], h: [12, 40], gap: [0, 10], shift: [-14, 14] };
-  const FIELDS = { w: 'labelW', h: 'labelH', gap: 'labelGap', shift: 'labelShift' };
+  const LIMITS = { w: [20, 48], h: [12, 40], gap: [0, 10], shift: [-14, 14], feedOut: [0, 40], textW: [10, 48], textH: [6, 40] };
+  const FIELDS = { w: 'labelW', h: 'labelH', gap: 'labelGap', shift: 'labelShift', feedOut: 'labelFeedOut', textW: 'labelTextW', textH: 'labelTextH' };
 
   function showLabelSettings() {
     Object.entries(FIELDS).forEach(([k, id]) => { $(id).value = label[k]; });
+    const stepEl = $('stepHint'); if (stepEl) stepEl.textContent = (Math.round((label.h + label.gap) * 1000) / 1000) + ' мм';
     const preset = label.w + 'x' + label.h;
     $('preset').value = ['24x14', '26x16'].includes(preset) ? preset : 'custom';
   }
@@ -586,6 +618,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       const v = Number(label[k]);
       label[k] = Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : min;
     });
+    label.textW = Math.min(label.textW, label.w); label.textH = Math.min(label.textH, label.h);
     try { localStorage.setItem('wogLabel', JSON.stringify(label)); } catch (e) {}
     showLabelSettings(); calculateExpiry();
   }
@@ -628,6 +661,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     $('preset').addEventListener('change', () => {
       if ($('preset').value === 'custom') return;
       [label.w, label.h] = $('preset').value.split('x').map(Number);
+      label.textW = label.w - 2; label.textH = label.h - 2;
       saveLabelSettings();
     });
     Object.entries(FIELDS).forEach(([k, id]) => $(id).addEventListener('change', () => {
