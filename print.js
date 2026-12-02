@@ -164,6 +164,14 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       <button class="btn secondary feed" data-dots="1" disabled>Підсунути 0,125 мм</button>
     </div>
     <p class="small">Крок однієї етикетки = висота + проміжок. Папір назад не повертається.</p>
+    <label for="gapCmd">Тест датчика проміжку: команда «до наступної етикетки»</label>
+    <select id="gapCmd">
+      <option value="1d0c">1D 0C (найпоширеніша)</option>
+      <option value="0c">0C</option>
+      <option value="1d0c0c">1D 0C ×2</option>
+    </select>
+    <button class="btn secondary" id="gapButton" disabled>Подати до наступної етикетки</button>
+    <p class="small">Надрукуйте одну етикетку, натисніть кнопку кілька разів. Якщо принтер щоразу зупиняється рівно на початку наступної етикетки, датчик працює.</p>
   </div>
 </section>
 <div id="message" class="status" hidden></div>`;
@@ -430,6 +438,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     $('testButton').disabled = off;
     $('frameButton').disabled = off;
     $('rulerButton').disabled = off;
+    $('gapButton').disabled = off;
     root.querySelectorAll('.feed').forEach(b => { b.disabled = off; });
     $('printButton').disabled = off || !selectedProduct;
   }
@@ -478,6 +487,14 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       }
       await streamJob(strips, false);
     }, 'Рамки передано. Виміряйте зсув.');
+  }
+
+  const GAP_CMDS = { '1d0c': [0x1d, 0x0c], '0c': [0x0c], '1d0c0c': [0x1d, 0x0c, 0x1d, 0x0c] };
+  function gapFeed() {
+    return runPrinterJob(async () => {
+      await writeBlePacket(new Uint8Array(GAP_CMDS[$('gapCmd').value] || GAP_CMDS['1d0c']));
+      await delay(600);
+    }, 'Команду передано. Подивіться, чи зупинився принтер на початку наступної етикетки.');
   }
 
   function feedPaper(count) {
@@ -702,6 +719,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     $('refreshHistory').addEventListener('click', loadHistory);
     $('frameButton').addEventListener('click', printFrames);
     $('rulerButton').addEventListener('click', printRuler);
+    $('gapButton').addEventListener('click', gapFeed);
     root.querySelectorAll('.feed').forEach(b => b.addEventListener('click', () => feedPaper(Number(b.dataset.dots))));
     $('preset').addEventListener('change', () => {
       if ($('preset').value === 'custom') return;
