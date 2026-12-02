@@ -11,10 +11,10 @@ window.HubPrint = (function () {
   let x6Device = null, x6Tx = null, printing = false, stopRequested = false;
   let manualTime = false, userClosed = false, reconnecting = false;
 
-  const label = { w: 24, h: 14, gap: 6, shift: 0, feedOut: 19, textW: 22, textH: 12, init: 'off', ruler: 50 };
+  const label = { w: 24, h: 14, gap: 2.5, shift: 0, feedOut: 0, textW: 22, textH: 12, init: 'off', ruler: 50 };
   try { Object.assign(label, JSON.parse(localStorage.getItem('wogLabel') || '{}')); } catch (e) {}
-  // Одноразово: крок етикетки 20 мм (14 мм етикетка + по 3 мм з кожного боку), старе збережене значення проміжку замінюється
-  try { if (localStorage.getItem('wogLabelV') !== '2') { label.gap = 6; localStorage.setItem('wogLabelV', '2'); localStorage.setItem('wogLabel', JSON.stringify(label)); } } catch (e) {}
+  // Одноразово: етикетка 14 мм + 2,5 мм проміжок (крок 16,5 мм), без додаткової прокрутки в кінці
+  try { if (localStorage.getItem('wogLabelV') !== '3') { label.gap = 2.5; label.feedOut = 0; localStorage.setItem('wogLabelV', '3'); localStorage.setItem('wogLabel', JSON.stringify(label)); } } catch (e) {}
   const dots = mm => Math.round(mm * 8);
   // Корекція довжини: лінійка 50 мм має вийти рівно 50. Якщо вийшла X, рядків додається у 50 / X разів
   const corr = () => 50 / (Number(label.ruler) || 50);
