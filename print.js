@@ -140,6 +140,9 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     <label for="labelInit">Команди перед друком</label>
     <select id="labelInit"><option value="off">Без команд (друк одразу)</option><option value="on">Ініціалізація та густота</option></select>
     <p class="small">Рекомендовано «Без команд»: друк починається з першого рядка, принтер нічого не просуває. Якщо друк стане блідим, увімкніть ініціалізацію.</p>
+    <label for="labelStep">Крок етикетки, мм (від верху однієї до верху наступної)</label>
+    <input type="number" id="labelStep" min="12" max="60" step="0.125">
+    <p class="small">Кожна наступна етикетка друкується вище? Збільште крок на стільки мм, на скільки вона зсунулась. Нижче? Зменште. Крок = висота + проміжок.</p>
     <div class="row">
       <div><label for="labelTextW">Текст: ширина, мм</label><input type="number" id="labelTextW" min="10" max="48" step="0.5"></div>
       <div><label for="labelTextH">Текст: висота, мм</label><input type="number" id="labelTextH" min="6" max="40" step="0.5"></div>
@@ -622,6 +625,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   function showLabelSettings() {
     Object.entries(FIELDS).forEach(([k, id]) => { $(id).value = label[k]; });
     const stepEl = $('stepHint'); if (stepEl) stepEl.textContent = (Math.round((label.h + label.gap) * 1000) / 1000) + ' мм';
+    const stepIn = $('labelStep'); if (stepIn) stepIn.value = Math.round((label.h + label.gap) * 1000) / 1000;
     const initEl = $('labelInit'); if (initEl) initEl.value = label.init === 'on' ? 'on' : 'off';
     const fh = $('feedHint'); if (fh) { const f = feedPlan(); fh.textContent = f.rows ? f.mm + ' мм після останньої етикетки' : 'немає'; }
     const preset = label.w + 'x' + label.h;
@@ -682,6 +686,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       label[k] = $(id).value; saveLabelSettings();
     }));
 
+    $('labelStep').addEventListener('change', () => { label.gap = Number($('labelStep').value) - label.h; saveLabelSettings(); });
     $('labelInit').addEventListener('change', () => { label.init = $('labelInit').value; saveLabelSettings(); });
     setInterval(() => { if (!printing) refreshNow(); }, 15000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !printing) refreshNow(); });
