@@ -11,7 +11,7 @@ window.HubPrint = (function () {
   let x6Device = null, x6Tx = null, printing = false, stopRequested = false;
   let manualTime = false, userClosed = false, reconnecting = false;
 
-  const label = { w: 24, h: 14, gap: 3, shift: 0, feedOut: 17, textW: 22, textH: 12 };
+  const label = { w: 24, h: 14, gap: 3, shift: 0, feedOut: 17, textW: 22, textH: 12, mode: 'stream' };
   try { Object.assign(label, JSON.parse(localStorage.getItem('wogLabel') || '{}')); } catch (e) {}
   const dots = mm => Math.round(mm * 8);
   const $ = id => root.querySelector('#' + id);
@@ -137,6 +137,9 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       <div><label for="labelGap">Проміжок, мм</label><input type="number" id="labelGap" min="0" max="10" step="0.125"></div>
       <div><label for="labelShift">Зсув вправо (+) / вліво (−), мм</label><input type="number" id="labelShift" min="-14" max="14" step="0.5"></div>
     </div>
+    <label for="labelMode">Передача на принтер</label>
+    <select id="labelMode"><option value="stream">Безперервно (рекомендовано)</option><option value="each">По одній етикетці</option></select>
+    <p class="small">Безперервно: усі етикетки йдуть одним потоком без зупинок мотора, так крок не збивається. Якщо щось піде не так, спробуйте «По одній».</p>
     <div class="row">
       <div><label for="labelTextW">Текст: ширина, мм</label><input type="number" id="labelTextW" min="10" max="48" step="0.5"></div>
       <div><label for="labelTextH">Текст: висота, мм</label><input type="number" id="labelTextH" min="6" max="40" step="0.5"></div>
@@ -370,19 +373,47 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     else throw new Error('Характеристика не підтримує запис');
   }
 
-  async function sendRows(rows) {
-    await writeBlePacket(new Uint8Array([0x1d, 0x49, 0xf0, 25]));
-    await writeBlePacket(new Uint8Array([0x1b, 0x40]));
-    for (let i = 0; i < rows.length; i++) {
-      await writeBlePacket(rows[i]);
-      if (i % 20 === 0) $('printProgress').textContent = 'Передача рядків: ' + (i + 1) + ' / ' + rows.length;
-    }
-    await delay(300);
+  const labelRows = (product, manufacture, expiry) =>
+    canvasToPackedRows(placeOnStrip(createLabelCanvas(product, manufacture, expiry)));
+
+  // Кількість рядків прокрутки: ціле число кроків етикетки (висота + проміжок)
+  function feedRowsCount() {
+    const mm = Number(label.feedOut) || 0;
+    if (mm <= 0) return 0;
+    const pitch = dots(label.h) + dots(label.gap);
+    return Math.ceil(dots(mm) / pitch) * pitch;
   }
 
-  async function sendLabel(product, manufacture, expiry) {
-    const strip = placeOnStrip(createLabelCanvas(product, manufacture, expiry));
-    await sendRows(canvasToPackedRows(strip));
+  // Одне завдання: ініціалізація один раз, усі етикетки підряд без пауз, прокрутка в кінці того ж потоку.
+  // Режим "each" (по одній): стара поведінка з ініціалізацією й паузою між етикетками.
+  async function streamJob(strips, stoppable, onDone) {
+    const each = label.mode === 'each';
+    const init = async () => {
+      await writeBlePacket(new Uint8Array([0x1d, 0x49, 0xf0, 25]));
+      await writeBlePacket(new Uint8Array([0x1b, 0x40]));
+    };
+    if (!each) await init();
+    let done = 0;
+    for (const rows of strips) {
+      if (stoppable && stopRequested) break;
+      if (each) await init();
+      for (let i = 0; i < rows.length; i++) {
+        await writeBlePacket(rows[i]);
+        if (i % 20 === 0) $('printProgress').textContent = 'Етикетка ' + (done + 1) + ' з ' + strips.length + ', рядок ' + (i + 1) + ' / ' + rows.length;
+      }
+      done++;
+      if (each) await delay(300);
+      if (onDone) onDone(done);
+    }
+    const feed = done > 0 ? feedRowsCount() : 0;
+    if (feed) {
+      const blank = new Uint8Array(56);
+      blank.set([0x1d, 0x76, 0x30, 0x00, 0x30, 0x00, 0x01, 0x00], 0);
+      $('printProgress').textContent = 'Прокрутка паперу...';
+      for (let i = 0; i < feed; i++) await writeBlePacket(blank);
+    }
+    await delay(300);
+    return done;
   }
 
   function setPrinterButtons() {
@@ -407,6 +438,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       frame.width = dots(label.w); frame.height = dots(label.h);
       const ctx = frame.getContext('2d');
       ctx.font = 'bold 20px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const strips = [];
       for (let i = 0; i < 3; i++) {
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, frame.width, frame.height);
         ctx.fillStyle = '#fff'; ctx.fillRect(3, 3, frame.width - 6, frame.height - 6);
@@ -415,9 +447,9 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
         ctx.strokeRect((frame.width - bw) / 2 + 0.5, (frame.height - bh) / 2 + 0.5, bw - 1, bh - 1);
         ctx.setLineDash([]);
         ctx.fillStyle = '#000'; ctx.fillText(String(i + 1), frame.width / 2, frame.height / 2);
-        await sendRows(canvasToPackedRows(placeOnStrip(frame)));
+        strips.push(canvasToPackedRows(placeOnStrip(frame)));
       }
-      await feedAfterPrint();
+      await streamJob(strips, false);
     }, 'Рамки передано. Виміряйте зсув.');
   }
 
@@ -427,20 +459,6 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       blank.set([0x1d, 0x76, 0x30, 0x00, 0x30, 0x00, 0x01, 0x00], 0);
       for (let i = 0; i < count; i++) await writeBlePacket(blank);
     }, 'Папір підсунуто');
-  }
-
-  // Після завдання просуваємо папір так, щоб остання етикетка вийшла за лінію відриву.
-  // Кількість рядків кратна кроку етикетки (висота + проміжок), щоб не збити вирівнювання.
-  async function feedAfterPrint() {
-    const mm = Number(label.feedOut) || 0;
-    if (mm <= 0) return;
-    const pitch = dots(label.h) + dots(label.gap);
-    const total = Math.ceil(dots(mm) / pitch) * pitch;
-    const blank = new Uint8Array(56);
-    blank.set([0x1d, 0x76, 0x30, 0x00, 0x30, 0x00, 0x01, 0x00], 0);
-    $('printProgress').textContent = 'Прокрутка паперу...';
-    for (let i = 0; i < total; i++) await writeBlePacket(blank);
-    await delay(300);
   }
 
   async function openX6(device) {
@@ -513,8 +531,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   function testPrint() {
     return runPrinterJob(async () => {
       const m = new Date();
-      await sendLabel({ name: 'WOG LABEL TEST', term: 24, unit: 'години' }, m, new Date(m.getTime() + 24 * 3600000));
-      await feedAfterPrint();
+      await streamJob([labelRows({ name: 'WOG LABEL TEST', term: 24, unit: 'години' }, m, new Date(m.getTime() + 24 * 3600000))], false);
     }, 'Дані тестової етикетки передано. Перевірте друк.');
   }
 
@@ -541,14 +558,11 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     const operationId = 'WOG-' + Date.now() + '-' + Math.random().toString(36).slice(2, 9);
 
     try {
-      for (let i = 0; i < quantity; i++) {
-        if (stopRequested) break;
-        $('printProgress').textContent = 'Друк етикетки ' + (i + 1) + ' з ' + quantity;
-        await sendLabel(product, calc.manufacture, calc.expiry);
-        completed++;
-        $('progressBar').style.width = (completed / quantity * 100) + '%';
-      }
-      if (completed > 0) await feedAfterPrint();
+      const rows = labelRows(product, calc.manufacture, calc.expiry);
+      await streamJob(new Array(quantity).fill(rows), true, n => {
+        completed = n;
+        $('progressBar').style.width = (n / quantity * 100) + '%';
+      });
       if (stopRequested) status = 'Зупинено користувачем; передано копій: ' + completed;
       $('printProgress').textContent = 'Передано: ' + completed + ' з ' + quantity;
     } catch (e) {
@@ -610,6 +624,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   function showLabelSettings() {
     Object.entries(FIELDS).forEach(([k, id]) => { $(id).value = label[k]; });
     const stepEl = $('stepHint'); if (stepEl) stepEl.textContent = (Math.round((label.h + label.gap) * 1000) / 1000) + ' мм';
+    const modeEl = $('labelMode'); if (modeEl) modeEl.value = label.mode === 'each' ? 'each' : 'stream';
     const preset = label.w + 'x' + label.h;
     $('preset').value = ['24x14', '26x16'].includes(preset) ? preset : 'custom';
   }
@@ -668,6 +683,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       label[k] = $(id).value; saveLabelSettings();
     }));
 
+    $('labelMode').addEventListener('change', () => { label.mode = $('labelMode').value; saveLabelSettings(); });
     setInterval(() => { if (!printing) refreshNow(); }, 15000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !printing) refreshNow(); });
     saveLabelSettings();
