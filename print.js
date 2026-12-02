@@ -11,7 +11,7 @@ window.HubPrint = (function () {
   let x6Device = null, x6Tx = null, printing = false, stopRequested = false;
   let manualTime = false, userClosed = false, reconnecting = false;
 
-  const label = { w: 24, h: 14, gap: 3, shift: 0, feedOut: 17, textW: 22, textH: 12, mode: 'stream' };
+  const label = { w: 24, h: 14, gap: 3, shift: 0, feedOut: 19, textW: 22, textH: 12, init: 'off' };
   try { Object.assign(label, JSON.parse(localStorage.getItem('wogLabel') || '{}')); } catch (e) {}
   const dots = mm => Math.round(mm * 8);
   const $ = id => root.querySelector('#' + id);
@@ -137,16 +137,16 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       <div><label for="labelGap">Проміжок, мм</label><input type="number" id="labelGap" min="0" max="10" step="0.125"></div>
       <div><label for="labelShift">Зсув вправо (+) / вліво (−), мм</label><input type="number" id="labelShift" min="-14" max="14" step="0.5"></div>
     </div>
-    <label for="labelMode">Передача на принтер</label>
-    <select id="labelMode"><option value="stream">Безперервно (рекомендовано)</option><option value="each">По одній етикетці</option></select>
-    <p class="small">Безперервно: усі етикетки йдуть одним потоком без зупинок мотора, так крок не збивається. Якщо щось піде не так, спробуйте «По одній».</p>
+    <label for="labelInit">Команди перед друком</label>
+    <select id="labelInit"><option value="off">Без команд (друк одразу)</option><option value="on">Ініціалізація та густота</option></select>
+    <p class="small">Рекомендовано «Без команд»: друк починається з першого рядка, принтер нічого не просуває. Якщо друк стане блідим, увімкніть ініціалізацію.</p>
     <div class="row">
       <div><label for="labelTextW">Текст: ширина, мм</label><input type="number" id="labelTextW" min="10" max="48" step="0.5"></div>
       <div><label for="labelTextH">Текст: висота, мм</label><input type="number" id="labelTextH" min="6" max="40" step="0.5"></div>
     </div>
-    <label for="labelFeedOut">Прокрутка після друку, мм (0 = вимкнено)</label>
+    <label for="labelFeedOut">Від краю етикетки до лінії відриву, мм (0 = без прокрутки)</label>
     <input type="number" id="labelFeedOut" min="0" max="40" step="0.5">
-    <p class="small">Крок етикетки (висота + проміжок): <b id="stepHint"></b>. Після друку папір просувається на ціле число кроків, щоб остання етикетка вийшла з принтера, а наступна не зсунулась. Вкажіть відстань від голівки до лінії відриву: до одного кроку просувається один крок.</p>
+    <p class="small">Крок етикетки: <b id="stepHint"></b>. Прокрутка в кінці друку: <b id="feedHint"></b>.</p>
     <button class="btn secondary" id="frameButton" disabled>Надрукувати 3 рамки</button>
     <div class="row">
       <button class="btn secondary feed" data-dots="8" disabled>Підсунути 1 мм</button>
@@ -376,36 +376,34 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   const labelRows = (product, manufacture, expiry) =>
     canvasToPackedRows(placeOnStrip(createLabelCanvas(product, manufacture, expiry)));
 
-  // Кількість рядків прокрутки: ціле число кроків етикетки (висота + проміжок)
-  function feedRowsCount() {
-    const mm = Number(label.feedOut) || 0;
-    if (mm <= 0) return 0;
+  // Прокрутка в кінці. feedOut: відстань від нижнього краю етикетки до лінії відриву (мм).
+  // 3 мм відступу вже є в кінці кожної етикетки, решта добирається цілими кроками (14 + 3 = 17 мм),
+  // щоб наступна етикетка почала друкуватись з її початку.
+  function feedPlan() {
+    const d = Number(label.feedOut) || 0;
     const pitch = dots(label.h) + dots(label.gap);
-    return Math.ceil(dots(mm) / pitch) * pitch;
+    const need = dots(d) - dots(label.gap);
+    const rows = d > 0 && need > 0 ? Math.ceil(need / pitch) * pitch : 0;
+    return { rows, mm: rows / 8 };
   }
 
-  // Одне завдання: ініціалізація один раз, усі етикетки підряд без пауз, прокрутка в кінці того ж потоку.
-  // Режим "each" (по одній): стара поведінка з ініціалізацією й паузою між етикетками.
+  // Одне завдання: етикетки йдуть підряд, друк починається з першого рядка, без пауз між етикетками.
   async function streamJob(strips, stoppable, onDone) {
-    const each = label.mode === 'each';
-    const init = async () => {
+    if (label.init === 'on') {
       await writeBlePacket(new Uint8Array([0x1d, 0x49, 0xf0, 25]));
       await writeBlePacket(new Uint8Array([0x1b, 0x40]));
-    };
-    if (!each) await init();
+    }
     let done = 0;
     for (const rows of strips) {
       if (stoppable && stopRequested) break;
-      if (each) await init();
       for (let i = 0; i < rows.length; i++) {
         await writeBlePacket(rows[i]);
         if (i % 20 === 0) $('printProgress').textContent = 'Етикетка ' + (done + 1) + ' з ' + strips.length + ', рядок ' + (i + 1) + ' / ' + rows.length;
       }
       done++;
-      if (each) await delay(300);
       if (onDone) onDone(done);
     }
-    const feed = done > 0 ? feedRowsCount() : 0;
+    const feed = done > 0 ? feedPlan().rows : 0;
     if (feed) {
       const blank = new Uint8Array(56);
       blank.set([0x1d, 0x76, 0x30, 0x00, 0x30, 0x00, 0x01, 0x00], 0);
@@ -624,7 +622,8 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   function showLabelSettings() {
     Object.entries(FIELDS).forEach(([k, id]) => { $(id).value = label[k]; });
     const stepEl = $('stepHint'); if (stepEl) stepEl.textContent = (Math.round((label.h + label.gap) * 1000) / 1000) + ' мм';
-    const modeEl = $('labelMode'); if (modeEl) modeEl.value = label.mode === 'each' ? 'each' : 'stream';
+    const initEl = $('labelInit'); if (initEl) initEl.value = label.init === 'on' ? 'on' : 'off';
+    const fh = $('feedHint'); if (fh) { const f = feedPlan(); fh.textContent = f.rows ? f.mm + ' мм після останньої етикетки' : 'немає'; }
     const preset = label.w + 'x' + label.h;
     $('preset').value = ['24x14', '26x16'].includes(preset) ? preset : 'custom';
   }
@@ -683,7 +682,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       label[k] = $(id).value; saveLabelSettings();
     }));
 
-    $('labelMode').addEventListener('change', () => { label.mode = $('labelMode').value; saveLabelSettings(); });
+    $('labelInit').addEventListener('change', () => { label.init = $('labelInit').value; saveLabelSettings(); });
     setInterval(() => { if (!printing) refreshNow(); }, 15000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !printing) refreshNow(); });
     saveLabelSettings();
