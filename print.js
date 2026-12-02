@@ -11,9 +11,11 @@ window.HubPrint = (function () {
   let x6Device = null, x6Tx = null, printing = false, stopRequested = false;
   let manualTime = false, userClosed = false, reconnecting = false;
 
-  const label = { w: 24, h: 14, gap: 3, shift: 0, feedOut: 19, textW: 22, textH: 12, init: 'off' };
+  const label = { w: 24, h: 14, gap: 3, shift: 0, feedOut: 19, textW: 22, textH: 12, init: 'off', ruler: 50 };
   try { Object.assign(label, JSON.parse(localStorage.getItem('wogLabel') || '{}')); } catch (e) {}
   const dots = mm => Math.round(mm * 8);
+  // Корекція довжини: лінійка 50 мм має вийти рівно 50. Якщо вийшла X, рядків додається у 50 / X разів
+  const corr = () => 50 / (Number(label.ruler) || 50);
   const $ = id => root.querySelector('#' + id);
   const delay = ms => new Promise(r => setTimeout(r, ms));
   const pad = n => String(n).padStart(2, '0');
@@ -134,14 +136,14 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
       <div><label for="labelH">Висота, мм</label><input type="number" id="labelH" min="12" max="40" step="0.5"></div>
     </div>
     <div class="row">
-      <div><label for="labelGap">Проміжок, мм</label><input type="number" id="labelGap" min="0" max="10" step="0.125"></div>
+      <div><label for="labelGap">Проміжок, мм</label><input type="number" id="labelGap" min="0" max="40" step="0.125"></div>
       <div><label for="labelShift">Зсув вправо (+) / вліво (−), мм</label><input type="number" id="labelShift" min="-14" max="14" step="0.5"></div>
     </div>
     <label for="labelInit">Команди перед друком</label>
     <select id="labelInit"><option value="off">Без команд (друк одразу)</option><option value="on">Ініціалізація та густота</option></select>
     <p class="small">Рекомендовано «Без команд»: друк починається з першого рядка, принтер нічого не просуває. Якщо друк стане блідим, увімкніть ініціалізацію.</p>
     <label for="labelStep">Крок етикетки, мм (від верху однієї до верху наступної)</label>
-    <input type="number" id="labelStep" min="12" max="60" step="0.125">
+    <input type="number" id="labelStep" min="12" max="80" step="0.125">
     <p class="small">Кожна наступна етикетка друкується вище? Збільште крок на стільки мм, на скільки вона зсунулась. Нижче? Зменште. Крок = висота + проміжок.</p>
     <div class="row">
       <div><label for="labelTextW">Текст: ширина, мм</label><input type="number" id="labelTextW" min="10" max="48" step="0.5"></div>
@@ -150,6 +152,10 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     <label for="labelFeedOut">Від краю етикетки до лінії відриву, мм (0 = без прокрутки)</label>
     <input type="number" id="labelFeedOut" min="0" max="40" step="0.5">
     <p class="small">Крок етикетки: <b id="stepHint"></b>. Прокрутка в кінці друку: <b id="feedHint"></b>.</p>
+    <button class="btn secondary" id="rulerButton" disabled>Надрукувати лінійку 50 мм</button>
+    <label for="labelRuler">Скільки мм вийшла лінійка (від верхньої довгої лінії до нижньої)</label>
+    <input type="number" id="labelRuler" min="30" max="70" step="0.5">
+    <p class="small">Лінійка має вийти рівно 50 мм. Виміряйте її лінійкою й впишіть результат: програма сама підлаштує довжину кроку й прокрутки. Надрукуйте її двічі: довжина має збігатися.</p>
     <button class="btn secondary" id="frameButton" disabled>Надрукувати 3 рамки</button>
     <div class="row">
       <button class="btn secondary feed" data-dots="8" disabled>Підсунути 1 мм</button>
@@ -344,7 +350,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   function placeOnStrip(labelCanvas) {
     const strip = document.createElement('canvas');
     strip.width = 384;
-    strip.height = dots(label.h) + dots(label.gap);
+    strip.height = Math.max(dots(label.h), Math.round((dots(label.h) + dots(label.gap)) * corr()));
     const ctx = strip.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, strip.width, strip.height);
     const x = Math.round((384 - labelCanvas.width) / 2) + dots(label.shift);
@@ -384,10 +390,10 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   // щоб наступна етикетка почала друкуватись з її початку.
   function feedPlan() {
     const d = Number(label.feedOut) || 0;
-    const pitch = dots(label.h) + dots(label.gap);
-    const need = dots(d) - dots(label.gap);
+    const pitch = Math.max(dots(label.h), Math.round((dots(label.h) + dots(label.gap)) * corr()));
+    const need = (dots(d) - dots(label.gap)) * corr();
     const rows = d > 0 && need > 0 ? Math.ceil(need / pitch) * pitch : 0;
-    return { rows, mm: rows / 8 };
+    return { rows, mm: Math.round(rows / corr() / 8 * 10) / 10 };
   }
 
   // Одне завдання: етикетки йдуть підряд, друк починається з першого рядка, без пауз між етикетками.
@@ -421,6 +427,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     const off = !x6Tx || printing;
     $('testButton').disabled = off;
     $('frameButton').disabled = off;
+    $('rulerButton').disabled = off;
     root.querySelectorAll('.feed').forEach(b => { b.disabled = off; });
     $('printButton').disabled = off || !selectedProduct;
   }
@@ -431,6 +438,23 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     try { await job(); showMessage(doneText); }
     catch (e) { showMessage('Помилка: ' + e.message, true); }
     finally { printing = false; setPrinterButtons(); }
+  }
+
+  // Лінійка рівно 50 мм: 400 рядків між верхньою й нижньою довгими лініями
+  function printRuler() {
+    return runPrinterJob(async () => {
+      const mm = 50, h = dots(mm) + 2, c = document.createElement('canvas');
+      c.width = 384; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 384, h);
+      ctx.fillStyle = '#000'; ctx.font = 'bold 20px Arial'; ctx.textBaseline = 'middle';
+      for (let i = 0; i <= mm; i++) {
+        const y = i * 8, len = (i === 0 || i === mm) ? 384 : i % 10 === 0 ? 120 : i % 5 === 0 ? 70 : 36;
+        ctx.fillRect(0, y, len, 2);
+        if (i % 10 === 0 && i > 0 && i < mm) ctx.fillText(String(i), 130, y + 1);
+      }
+      await streamJob([canvasToPackedRows(c)], false);
+    }, 'Лінійку передано. Виміряйте відстань між верхньою й нижньою довгими лініями.');
   }
 
   function printFrames() {
@@ -619,8 +643,8 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   }
 
   /* ---------- налаштування етикетки ---------- */
-  const LIMITS = { w: [20, 48], h: [12, 40], gap: [0, 10], shift: [-14, 14], feedOut: [0, 40], textW: [10, 48], textH: [6, 40] };
-  const FIELDS = { w: 'labelW', h: 'labelH', gap: 'labelGap', shift: 'labelShift', feedOut: 'labelFeedOut', textW: 'labelTextW', textH: 'labelTextH' };
+  const LIMITS = { w: [20, 48], h: [12, 40], gap: [0, 40], shift: [-14, 14], feedOut: [0, 40], textW: [10, 48], textH: [6, 40], ruler: [30, 70] };
+  const FIELDS = { w: 'labelW', h: 'labelH', gap: 'labelGap', shift: 'labelShift', feedOut: 'labelFeedOut', textW: 'labelTextW', textH: 'labelTextH', ruler: 'labelRuler' };
 
   function showLabelSettings() {
     Object.entries(FIELDS).forEach(([k, id]) => { $(id).value = label[k]; });
@@ -675,6 +699,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     });
     $('refreshHistory').addEventListener('click', loadHistory);
     $('frameButton').addEventListener('click', printFrames);
+    $('rulerButton').addEventListener('click', printRuler);
     root.querySelectorAll('.feed').forEach(b => b.addEventListener('click', () => feedPaper(Number(b.dataset.dots))));
     $('preset').addEventListener('change', () => {
       if ($('preset').value === 'custom') return;
