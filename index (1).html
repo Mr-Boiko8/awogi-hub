@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e2733" media="(prefers-color-scheme: dark)">
+<title>Awogi HUB</title>
+<style>
+:root{color-scheme:light;--bg:#f5f8fb;--card:#fff;--ink:#17212b;--mute:#617183;--line:#e2e9f0;--brand:#0d7f66;--brand-ink:#fff;--warn:#b45309;--bad:#c0392b;--ok:#15803d;--tint:#e3f5ee;--shadow:0 4px 18px rgba(30,55,90,.07)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151c25;--card:#1e2733;--ink:#e6edf4;--mute:#9aabbd;--line:#303d4c;--brand:#38c4a1;--brand-ink:#052a21;--warn:#f2b277;--bad:#ff8f80;--ok:#68d696;--tint:#1d3b36;--shadow:0 4px 18px rgba(0,0,0,.28)}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.hidden{display:none!important}
+/* вхід */
+#login{min-height:100vh;display:grid;place-items:center;padding:24px}
+.login-box{width:100%;max-width:400px}
+.logo{font-size:44px;font-weight:800;letter-spacing:-1.5px;margin:0 0 4px}
+.logo span{color:var(--brand)}
+.sub{color:var(--mute);margin:0 0 28px}
+label{display:block;font-weight:600;margin:16px 0 6px}
+input{width:100%;padding:16px;font-size:18px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.btn{display:block;width:100%;border:0;border-radius:16px;padding:20px;font-size:20px;font-weight:700;background:var(--brand);color:var(--brand-ink)}
+.btn:disabled{opacity:.6}
+.err{color:var(--warn);font-weight:600;min-height:24px;margin:14px 0}
+/* шапка */
+header{position:sticky;top:0;z-index:5;background:var(--card);box-shadow:var(--shadow);padding:10px 16px 0;padding-top:max(10px,env(safe-area-inset-top))}
+.top{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.brand{font-size:22px;font-weight:800;letter-spacing:-.5px}
+.brand span{color:var(--brand)}
+.who{display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap}
+.who b{font-size:15px}
+.pill{border:1px solid var(--line);border-radius:99px;padding:3px 10px;color:var(--mute);font-size:13px}
+.pill.on{color:var(--ok);border-color:var(--ok)}
+.ver{font-size:12px;color:var(--mute)}
+.out{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:8px 14px;font-weight:600}
+nav{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:10px;scrollbar-width:none}
+nav button{flex:0 0 auto;border:0;border-radius:99px;background:transparent;color:var(--mute);padding:11px 16px;font-size:16px;font-weight:600}
+nav button.on{color:var(--brand);background:var(--tint)}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+.empty{padding:48px 16px;text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:18px}
+/* головна */
+h1{font-size:28px;margin:4px 0 4px;letter-spacing:-.5px}
+.date{color:var(--mute);margin:0 0 18px}
+.hello{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.hello>div{min-width:0}
+.hello h1{margin:0;overflow-wrap:anywhere}
+.hello .date{margin:0}
+.printbtn{flex:none;min-height:52px;border:0;border-radius:14px;padding:12px 20px;font-size:17px;font-weight:800;white-space:nowrap;background:var(--brand);color:var(--brand-ink);box-shadow:var(--shadow)}
+@media (max-width:440px){.hello h1{font-size:22px}.printbtn{padding:10px 12px;font-size:15px}}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;box-shadow:var(--shadow)}
+.card h2{font-size:17px;margin:0 0 12px}
+.bar{height:14px;border-radius:9px;background:var(--line);overflow:hidden;margin:10px 0 6px}
+.bar i{display:block;height:100%;background:var(--brand)}
+.big{font-size:40px;font-weight:800;letter-spacing:-1px}
+.task{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.task:first-of-type{border-top:0}
+.chk{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-size:16px}
+.task.done .chk{background:var(--ok);border-color:var(--ok);color:#fff}
+.task.done span{color:var(--mute);text-decoration:line-through}
+.shift{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
+.shift:first-of-type{border-top:0}
+.mute{color:var(--mute);font-size:14px}
+select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+.btn.sm{width:auto;display:inline-block;padding:12px 16px;font-size:15px;border-radius:12px;flex:none}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.scanwrap{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column}
+.scanwrap video{flex:1;width:100%;min-height:0;object-fit:cover}
+.scanbar{padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff;background:#000}
+.sug{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:var(--card);color:var(--ink);padding:12px;font-size:16px}
+.sug small{display:block;color:var(--mute)}
+.frow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.frow span{flex:1}
+.frow input{width:130px;flex:none;text-align:right;padding:12px;font-size:18px}
+.seg{display:flex;gap:8px}
+.seg button{flex:1}
+.btn.alt.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.test{font-size:13px;color:var(--mute);margin-top:18px}
+/* телефон: без принтера, ПІБ і «Вийти» вгорі */
+.phone .who{display:none}
+.me-name{font-size:22px;font-weight:800;overflow-wrap:anywhere}
+.me .btn{margin-top:20px}
+/* команда */
+.team-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#home-team{margin-top:14px}
+.team-home h2 span{font-weight:400}
+.people{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}
+.person{display:flex;align-items:center;gap:14px;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--card);min-width:0}
+.person.now{border-color:var(--ok);border-width:2px;padding:11px}
+.ava{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none;display:grid;place-items:center;background:var(--line);color:var(--ink);font-weight:800;font-size:18px}
+.team-tab .ava{width:96px;height:96px;font-size:28px}
+.info{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.info b{overflow-wrap:anywhere}
+.hours{font-weight:700}
+.badge{margin-top:4px;font-size:12px;font-weight:700;color:var(--ok);border:1px solid var(--ok);border-radius:99px;padding:1px 9px}
+#chatBadge{display:inline-flex;min-width:19px;height:19px;margin-left:5px;padding:0 5px;align-items:center;justify-content:center;border-radius:99px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;line-height:19px;vertical-align:middle}
+</style>
+</head>
+<body>
+
+<section id="login" class="hidden">
+  <div class="login-box">
+    <h1 class="logo">Awogi <span>HUB</span></h1>
+    <p class="sub">Увійдіть, щоб почати роботу</p>
+    <label for="fio">ПІБ</label>
+    <input id="fio" autocomplete="username" autocapitalize="words" placeholder="Прізвище Ім’я По батькові">
+    <label for="pw">Пароль</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <div class="err" id="loginErr" role="alert"></div>
+    <button class="btn" id="loginBtn">Увійти</button>
+  </div>
+</section>
+
+<section id="app" class="hidden">
+  <header>
+    <div class="top">
+      <div class="brand">Awogi <span>HUB</span></div>
+      <div class="who">
+        <span class="ver" id="appVer"></span>
+        <span class="pill" id="printerPill">Принтер: не підключено</span>
+        <span><b id="uName"></b> <span class="mute" id="uRole"></span></span>
+        <button class="out" id="logoutBtn">Вийти</button>
+      </div>
+    </div>
+    <nav id="tabs"></nav>
+  </header>
+  <main>
+    <div id="tab-home"></div>
+    <div id="tab-chat" class="hidden"></div>
+    <div id="tab-settings" class="hidden">
+      <h1>Налаштування</h1>
+      <div class="card me">
+        <div class="me-name" id="sName"></div>
+        <div class="mute" id="sRole"></div>
+        <button class="btn" id="settingsLogout">Вийти</button>
+      </div>
+    </div>
+    <div id="tab-print" class="hidden"><div id="print-root"></div></div>
+    <div id="tab-gh" class="hidden"><div class="empty">Розділ ГХ: незабаром</div></div>
+    <div id="tab-st" class="hidden"><div id="st-root"></div></div>
+    <div id="tab-check" class="hidden"><div class="empty">Перевірка: розділ для оцінювань. Налаштуємо наступним кроком.</div></div>
+    <div id="tab-tasks" class="hidden"><div id="tasks-root"></div></div>
+    <div id="tab-team" class="hidden"><div id="team-root"></div></div>
+    <div id="tab-reports" class="hidden"><div id="reports-root"></div></div>
+    <div id="tab-users" class="hidden"><div id="users-root"></div></div>
+    <div id="tab-rating" class="hidden"><div class="empty">Рейтинг: незабаром</div></div>
+  </main>
+</section>
+
+<script src="config.js"></script>
+<script src="print.js?v=4"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="users.js"></script>
+<script src="st.js"></script>
+<script src="reports.js"></script>
+<script src="tasks.js"></script>
+<script src="team.js?v=3"></script>
+<script src="fact.js?v=2"></script>
+<script src="factview.js"></script>
+<script src="chat.js?v=1"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const BASE_TABS = [["home","Головна"],["st","СТ"],["gh","ГХ"],["reports","Звіти"],["tasks","Завдання"],["team","Команда"],["chat","Чат"],["rating","Рейтинг"]];
+let TABS = BASE_TABS;
+const KEY = "awogi_hub_token";
+// Телефон визначаємо за коротшою стороною екрана (поворот не впливає)
+const PHONE = Math.min(screen.width, screen.height) < 600;
+document.documentElement.classList.toggle("phone", PHONE);
+let token = null;
+try { token = localStorage.getItem(KEY); } catch (e) {}
+function setToken(t){ token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} }
+
+async function api(action, data) {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(Object.assign({ action, token }, data || {}))
+  });
+  const j = await res.json();
+  if (!j.ok) { if (j.code === "AUTH" && action !== "login") authLost(); const e = new Error(j.error || "Помилка"); e.code = j.code; throw e; }
+  return j.data;
+}
+
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubFact.reset(); HubFactView.reset(); show("login"); }
+
+// Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
+function factHome() {
+  const el = $("#home-fact");
+  if (!el) return;
+  if (window.ME && ME.role === "менеджер азс") HubFactView.home(el); else HubFact.home(el);
+}
+function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidden", x !== id)); }
+
+function openTab(id) {
+  document.querySelectorAll("[id^=tab-]").forEach(el => el.classList.toggle("hidden", el.id !== "tab-" + id));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === id));
+  if (id === "chat") { if (window.Chat) Chat.show(); }
+  else if (window.Chat) Chat.hide();
+  if (id === "print") HubPrint.mount($("#print-root"));
+  if (id === "users") HubUsers.mount($("#users-root"));
+  if (id === "st") HubST.mount($("#st-root"));
+  if (id === "reports") HubReports.mount($("#reports-root"));
+  if (id === "tasks") HubTasks.mount($("#tasks-root"));
+  if (id === "team") HubTeam.mount($("#team-root"));
+  if (id === "home" && $("#home-team")) HubTeam.home($("#home-team"));
+  if (id === "home") factHome();
+  if (id === "home" && $("#home-tasks")) HubTasks.home($("#home-tasks"));
+  window.scrollTo(0, 0);
+}
+
+function buildTabs() {
+  // На телефоні «Налаштування» стоять у самому кінці
+  const list = PHONE ? TABS.concat([["settings","Налаштування"]]) : TABS;
+  $("#tabs").innerHTML = list.map(([k,n]) => k === "chat"
+    ? `<button data-k="chat">${n}<span id="chatBadge" style="display:none" aria-label="Непрочитані повідомлення"></span></button>`
+    : `<button data-k="${k}">${n}</button>`).join("");
+  $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) openTab(b.dataset.k); };
+}
+
+// Версія = дата й час останнього оновлення сторінки на сервері (Київ)
+try { const d = new Date(document.lastModified); if (!isNaN(d)) $("#appVer").textContent = "v " + d.toLocaleString("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", ""); } catch (e) {}
+HubPrint.onStatus = (text, on) => { const p = $("#printerPill"); p.textContent = text; p.classList.toggle("on", !!on); };
+
+function renderHome(h, user) {
+  $("#tab-home").innerHTML = `
+    <div class="hello">
+      <div><h1>Вітаю, ${esc(user.name.split(" ")[1] || user.name)}</h1><p class="date">${esc(h.date)}</p></div>
+      <button class="printbtn" id="goPrint">Друкувати стікер</button>
+    </div>
+    <div id="home-fact"></div>
+    <div class="grid">
+      ${user.role === "менеджер азс" ? "" : `<div class="card"><h2>Мій рейтинг</h2>
+        <div class="big">${esc(h.rating.place)} місце</div>
+        <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>`}
+      <div class="card"><h2>Мої завдання</h2><div id="home-tasks"></div></div>
+    </div>
+    <div id="home-team"></div>
+    ${h.test && user.role !== "менеджер азс" ? '<p class="test">План і зміна реальні. Рейтинг поки тестовий.</p>' : ""}`;
+  $("#goPrint").onclick = () => openTab("print");
+  HubTeam.home($("#home-team"));
+  factHome();
+  HubTasks.home($("#home-tasks"));
+}
+
+async function enter() {
+  const me = await api("me");
+  window.ME = me;
+  $("#uName").textContent = me.name;
+  $("#uRole").textContent = ({ "оператор": "Оператор", "адмін": "Адмін", "менеджер азс": "Менеджер АЗС" })[me.role] || me.role;
+  TABS = me.role === "менеджер азс" ? BASE_TABS.concat([["check","Перевірка"],["users","Працівники"]]) : BASE_TABS;
+  $("#sName").textContent = $("#uName").textContent;
+  $("#sRole").textContent = $("#uRole").textContent;
+  buildTabs();
+  if (window.Chat) Chat.init($("#tab-chat"));
+  show("app");
+  openTab("home");
+  renderHome(await api("home"), me);
+}
+
+async function boot() {
+  if (!token) return show("login");
+  try { await enter(); }
+  catch (e) {
+    if (e.code === "AUTH") { setToken(null); show("login"); }
+    else { show("login"); $("#loginErr").textContent = "Немає зв’язку з сервером. Перевірте інтернет і оновіть сторінку."; }
+  }
+}
+
+async function doLogin() {
+  const btn = $("#loginBtn"), err = $("#loginErr");
+  err.textContent = ""; btn.disabled = true; btn.textContent = "Вхід…";
+  try {
+    const r = await api("login", { fio: $("#fio").value, password: $("#pw").value });
+    setToken(r.token); $("#pw").value = "";
+    await enter();
+  } catch (e) { err.textContent = e.message; }
+  btn.disabled = false; btn.textContent = "Увійти";
+}
+
+$("#loginBtn").onclick = doLogin;
+$("#pw").onkeydown = e => { if (e.key === "Enter") doLogin(); };
+$("#logoutBtn").onclick = async () => { try { await api("logout"); } catch (e) {} authLost(); };
+$("#settingsLogout").onclick = $("#logoutBtn").onclick;
+boot();
+</script>
+</body>
+</html>
