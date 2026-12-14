@@ -80,8 +80,8 @@ const HubGH = (() => {
   function menuHtml() {
     return `<h1>ГХ</h1>
       <div class="gh-menu">
-        <button type="button" class="gh-big" data-act="print"><span class="gh-ic">🖨</span><span><b>Друкувати стікер</b><span class="t">Вибрати продукт і надрукувати етикетку</span></span></button>
         <button type="button" class="gh-big" data-act="calc"><span class="gh-ic">🧮</span><span><b>Розрахунок дати ГХ</b><span class="t">Дата й час кінця терміну придатності, без друку</span></span></button>
+        <button type="button" class="gh-big" data-act="print"><span class="gh-ic">🖨</span><span><b>Друкувати стікер</b><span class="t">Вибрати продукт і надрукувати етикетку</span></span></button>
       </div>`;
   }
 
