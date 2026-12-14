@@ -199,7 +199,7 @@ window.HubST = (function () {
     <div class="stl-chips" id="stChips"></div>
     <div class="err" id="stListMsg" role="status" style="margin:6px 0;min-height:0"></div>
     <div class="card" id="stRows" style="padding:4px 16px"></div>`;
-  let items = null, lfilter = "all", lquery = "";
+  let items = null, lfilter = "active", lquery = "";
 
   (function listCss() {
     const st = document.createElement("style");
@@ -214,6 +214,7 @@ window.HubST = (function () {
       .stl-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
       .stl-d{font-weight:800;font-size:15px;white-space:nowrap}
       .stl-d.ok{color:var(--ok)}.stl-d.warn{color:var(--warn)}.stl-d.bad{color:var(--bad)}
+      .stl-h{padding:12px 0 4px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
       .stl-disc{border:1px solid var(--line);background:transparent;color:var(--mute);border-radius:99px;padding:6px 12px;font-weight:700;font-size:14px}
       .stl-disc.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}`;
     document.head.appendChild(st);
@@ -222,8 +223,21 @@ window.HubST = (function () {
   const dmy = iso => iso ? iso.split("-").reverse().join(".") : "—";
   const lmsg = (t, bad) => { const m = q("stListMsg"); if (m) { m.textContent = t; m.style.color = bad ? "var(--warn)" : "var(--ok)"; } };
   const LF = {
-    all: () => true, expired: i => i.days !== null && i.days < 0,
+    active: i => i.days === null || i.days >= 0,   // діючі: не прострочені (без дати теж тут, внизу)
+    expired: i => i.days !== null && i.days < 0,
+    all: () => true,
     soon: i => i.days !== null && i.days >= 0 && i.days <= 3, disc: i => i.discount };
+  // Групи: 0 діючі (найближчий термін першим), 1 без дати, 2 прострочені (щойно вийшов термін першими)
+  const grp = it => it.days === null ? 1 : it.days < 0 ? 2 : 0;
+  const GROUP_TITLE = ["Діючі, найближчий термін зверху", "Без дати", "Прострочені"];
+  function order(a, b) {
+    const ga = grp(a.it), gb = grp(b.it);
+    if (ga !== gb) return ga - gb;
+    const byName = a.it.name.localeCompare(b.it.name, "uk");
+    if (ga === 2) return b.it.days - a.it.days || byName;
+    if (ga === 0) return a.it.days - b.it.days || byName;
+    return byName;
+  }
 
   function dayInfo(d) {
     if (d === null) return { t: "без дати", c: "" };
@@ -235,19 +249,23 @@ window.HubST = (function () {
   function renderList() {
     if (!items) return;
     const cnt = f => items.filter(LF[f]).length;
-    q("stChips").innerHTML = [["all", "Усі"], ["expired", "Прострочені"], ["soon", "До 3 днів"], ["disc", "Зі знижкою"]]
+    q("stChips").innerHTML = [["active", "Активні"], ["expired", "Прострочені"], ["all", "Усі разом"], ["soon", "До 3 днів"], ["disc", "Зі знижкою"]]
       .map(([k, n]) => `<button class="stl-chip${lfilter === k ? " on" : ""}" data-lf="${k}">${n} (${cnt(k)})</button>`).join("");
     const w = lquery.toLocaleLowerCase("uk");
     const shown = items.map((it, i) => ({ it, i })).filter(x => LF[lfilter](x.it) &&
       (!w || x.it.name.toLocaleLowerCase("uk").includes(w) || x.it.code.toLowerCase().includes(w)))
-      .sort((a, b) => (a.it.days === null) - (b.it.days === null) || a.it.days - b.it.days || a.it.name.localeCompare(b.it.name, "uk"));
+      .sort(order);
+    const titles = lfilter === "all" || lfilter === "disc"; // у змішаних списках показуємо назви груп
+    let lastGroup = -1;
     q("stRows").innerHTML = shown.length ? shown.map(({ it, i }) => {
       const d = dayInfo(it.days);
-      return `<div class="stl"><div class="stl-main"><b>${esc(it.name)}</b>
+      let head = "";
+      if (titles && grp(it) !== lastGroup) { lastGroup = grp(it); head = `<div class="stl-h">${GROUP_TITLE[lastGroup]}</div>`; }
+      return head + `<div class="stl"><div class="stl-main"><b>${esc(it.name)}</b>
         <div class="mute">${it.code ? esc(it.code) + " · " : ""}${esc(it.qty)} шт · до ${dmy(it.date)}${it.note ? " · " + esc(it.note) : ""}</div></div>
         <div class="stl-side"><span class="stl-d ${d.c}">${d.t}</span>
         <button class="stl-disc${it.discount ? " on" : ""}" data-disc="${i}" aria-pressed="${it.discount}">−20%</button></div></div>`;
-    }).join("") : '<div class="mute" style="padding:16px 0">Нічого не знайдено</div>';
+    }).join("") : '<div class="mute" style="padding:16px 0">' + (lquery ? "Нічого не знайдено" : lfilter === "expired" ? "Прострочених немає" : lfilter === "active" ? "Діючих записів немає" : "Нічого не знайдено") + "</div>";
   }
 
   async function loadList() {
@@ -270,7 +288,7 @@ window.HubST = (function () {
     q("stAddView").classList.toggle("hidden", view !== "add");
     q("stListView").classList.toggle("hidden", view !== "list");
     if (view === "add" && !catalog) loadCatalog();
-    if (view === "list") loadList();
+    if (view === "list") { lfilter = "active"; lquery = ""; q("stSearch").value = ""; if (items) renderList(); loadList(); }
     window.scrollTo(0, 0);
   }
 
@@ -296,6 +314,6 @@ window.HubST = (function () {
       }
       go("menu");
     },
-    reset() { if (root) { stopScan(); root.innerHTML = ""; root = null; } catalog = null; recent = []; items = null; lfilter = "all"; lquery = ""; }
+    reset() { if (root) { stopScan(); root.innerHTML = ""; root = null; } catalog = null; recent = []; items = null; lfilter = "active"; lquery = ""; }
   };
 })();
