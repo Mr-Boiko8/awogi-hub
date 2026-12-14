@@ -145,7 +145,7 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     <select id="labelInit"><option value="off">Без команд (друк одразу)</option><option value="on">Ініціалізація та густота</option></select>
     <p class="small">Рекомендовано «Без команд»: друк починається з першого рядка, принтер нічого не просуває. Якщо друк стане блідим, увімкніть ініціалізацію.</p>
     <label for="labelStep">Крок етикетки, мм (від верху однієї до верху наступної)</label>
-    <input type="number" id="labelStep" min="12" max="80" step="0.125">
+    <input type="number" id="labelStep" min="12" max="80" step="0.0625">
     <p class="small">Кожна наступна етикетка друкується вище? Збільште крок на стільки мм, на скільки вона зсунулась. Нижче? Зменште. Крок = висота + проміжок.</p>
     <div class="row">
       <div><label for="labelTextW">Текст: ширина, мм</label><input type="number" id="labelTextW" min="10" max="48" step="0.5"></div>
@@ -357,10 +357,13 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     return canvas;
   }
 
-  function placeOnStrip(labelCanvas) {
+  // Точний крок у рядках (дробове число): 1 рядок = 0,125 мм, тому дробову частину
+  // розподіляємо між етикетками (наприклад 129 і 130 рядків по черзі = 129,5 у середньому)
+  const pitchExact = () => Math.max(dots(label.h), (label.h + label.gap) * 8 * corr());
+  function placeOnStrip(labelCanvas, heightOverride) {
     const strip = document.createElement('canvas');
     strip.width = 384;
-    strip.height = Math.max(dots(label.h), Math.round((dots(label.h) + dots(label.gap)) * corr()));
+    strip.height = heightOverride || Math.max(dots(label.h), Math.round((dots(label.h) + dots(label.gap)) * corr()));
     const ctx = strip.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, strip.width, strip.height);
     const x = Math.round((384 - labelCanvas.width) / 2) + dots(label.shift);
@@ -394,6 +397,18 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
 
   const labelRows = (product, manufacture, expiry) =>
     canvasToPackedRows(placeOnStrip(createLabelCanvas(product, manufacture, expiry)));
+
+  // count етикеток підряд із довжиною кроку, що в середньому точно дорівнює заданому
+  function labelStrips(product, manufacture, expiry, count) {
+    const pf = pitchExact(), base = Math.floor(pf + 1e-9), cache = {};
+    const canvas = createLabelCanvas(product, manufacture, expiry);
+    const rowsFor = h => cache[h] || (cache[h] = canvasToPackedRows(placeOnStrip(canvas, h)));
+    const strips = [];
+    for (let i = 0; i < count; i++) {
+      strips.push(rowsFor(Math.floor((i + 1) * pf + 1e-9) - Math.floor(i * pf + 1e-9)));
+    }
+    return strips;
+  }
 
   // Прокрутка в кінці. feedOut: відстань від нижнього краю етикетки до лінії відриву (мм).
   // 3 мм відступу вже є в кінці кожної етикетки, решта добирається цілими кроками (14 + 3 = 17 мм),
@@ -602,8 +617,8 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
     const operationId = 'WOG-' + Date.now() + '-' + Math.random().toString(36).slice(2, 9);
 
     try {
-      const rows = labelRows(product, calc.manufacture, calc.expiry);
-      await streamJob(new Array(quantity).fill(rows), true, n => {
+      const strips = labelStrips(product, calc.manufacture, calc.expiry, quantity);
+      await streamJob(strips, true, n => {
         completed = n;
         $('progressBar').style.width = (n / quantity * 100) + '%';
       });
@@ -742,6 +757,9 @@ input,select{width:100%;border:1px solid var(--line);border-radius:10px;backgrou
   /* ---------- публічний інтерфейс ---------- */
   const api_ = {
     onStatus: null,
+    // Для розрахунку дати у вкладці ГХ: той самий розрахунок і той самий малюнок етикетки, що при друку
+    expiry: (product, manufacture) => getExpiryDate(product, manufacture),
+    drawLabel: (product, manufacture, expiry) => createLabelCanvas(product, manufacture, expiry),
     mount(el) {
       root = el;
       if (!built) build();
