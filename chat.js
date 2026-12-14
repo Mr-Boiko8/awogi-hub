@@ -203,11 +203,20 @@ const HubChat = (() => {
     badge();
   }
 
-  function badge() {
+  // Лічильник на вкладці: червоний кружечок #chatBadge (якщо є в index.html), інакше «Чат (N)»
+  function setBadge(total) {
+    const dot = document.getElementById("chatBadge");
+    if (dot) {
+      dot.textContent = total ? (total > 99 ? "99+" : String(total)) : "";
+      dot.style.display = total ? "" : "none";
+      return;
+    }
     const button = document.querySelector('#tabs [data-k="chat"]');
-    if (!button) return;
-    const total = chats.reduce((s, c) => s + (c.id === openId && visible() ? 0 : c.unread), 0);
-    button.textContent = total ? `Чат (${total > 99 ? "99+" : total})` : "Чат";
+    if (button) button.textContent = total ? `Чат (${total > 99 ? "99+" : total})` : "Чат";
+  }
+
+  function badge() {
+    setBadge(chats.reduce((s, c) => s + (c.id === openId && visible() ? 0 : c.unread), 0));
   }
 
   // ---------- Діалог ----------
@@ -868,8 +877,7 @@ const HubChat = (() => {
       Object.keys(photoBusy).forEach(k => delete photoBusy[k]);
       if (tabEl) tabEl.innerHTML = "";
       tabEl = null;
-      const button = document.querySelector('#tabs [data-k="chat"]');
-      if (button) button.textContent = "Чат";
+      setBadge(0);
     }
   };
 })();
