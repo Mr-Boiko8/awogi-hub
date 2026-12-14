@@ -138,8 +138,8 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
         <button class="btn" id="settingsLogout">Вийти</button>
       </div>
     </div>
-    <div id="tab-print" class="hidden"><div id="print-root"></div></div>
-    <div id="tab-gh" class="hidden"><div class="empty">Розділ ГХ: незабаром</div></div>
+    <div id="tab-print" class="hidden"><button type="button" class="out" style="margin-bottom:12px;min-height:46px" onclick="openTab('gh')">← ГХ</button><div id="print-root"></div></div>
+    <div id="tab-gh" class="hidden"><div id="gh-root"></div></div>
     <div id="tab-st" class="hidden"><div id="st-root"></div></div>
     <div id="tab-check" class="hidden"><div class="empty">Перевірка: розділ для оцінювань. Налаштуємо наступним кроком.</div></div>
     <div id="tab-tasks" class="hidden"><div id="tasks-root"></div></div>
@@ -151,7 +151,8 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 </section>
 
 <script src="config.js"></script>
-<script src="print.js?v=4"></script>
+<script src="print.js?v=6"></script>
+<script src="gh.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="users.js"></script>
 <script src="st.js"></script>
@@ -160,7 +161,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="team.js?v=3"></script>
 <script src="fact.js?v=2"></script>
 <script src="factview.js"></script>
-<script src="chat.js?v=2"></script>
+<script src="chat.js?v=1"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -185,7 +186,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); HubChat.reset(); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubFact.reset(); HubFactView.reset(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubFact.reset(); HubFactView.reset(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -197,8 +198,10 @@ function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidde
 
 function openTab(id) {
   document.querySelectorAll("[id^=tab-]").forEach(el => el.classList.toggle("hidden", el.id !== "tab-" + id));
-  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === id));
-  if (id === "chat") HubChat.mount($("#tab-chat"));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === (id === "print" ? "gh" : id)));
+  if (id === "chat") { if (window.Chat) Chat.show(); }
+  else if (window.Chat) Chat.hide();
+  if (id === "gh") HubGH.mount($("#gh-root"));
   if (id === "print") HubPrint.mount($("#print-root"));
   if (id === "users") HubUsers.mount($("#users-root"));
   if (id === "st") HubST.mount($("#st-root"));
@@ -228,7 +231,6 @@ function renderHome(h, user) {
   $("#tab-home").innerHTML = `
     <div class="hello">
       <div><h1>Вітаю, ${esc(user.name.split(" ")[1] || user.name)}</h1><p class="date">${esc(h.date)}</p></div>
-      <button class="printbtn" id="goPrint">Друкувати стікер</button>
     </div>
     <div id="home-fact"></div>
     <div class="grid">
@@ -239,7 +241,6 @@ function renderHome(h, user) {
     </div>
     <div id="home-team"></div>
     ${h.test && user.role !== "менеджер азс" ? '<p class="test">План і зміна реальні. Рейтинг поки тестовий.</p>' : ""}`;
-  $("#goPrint").onclick = () => openTab("print");
   HubTeam.home($("#home-team"));
   factHome();
   HubTasks.home($("#home-tasks"));
@@ -254,7 +255,7 @@ async function enter() {
   $("#sName").textContent = $("#uName").textContent;
   $("#sRole").textContent = $("#uRole").textContent;
   buildTabs();
-  HubChat.start();
+  if (window.Chat) Chat.init($("#tab-chat"));
   show("app");
   openTab("home");
   renderHome(await api("home"), me);
