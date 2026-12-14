@@ -1,459 +1,875 @@
-/* chat.js — вкладка «Чат» (чистий JS, стилі вбудовані)
- * Підключення: Chat.init(document.getElementById('tab-chat')); при відкритті вкладки Chat.show(), при закритті Chat.hide().
- */
-(function () {
-  'use strict';
+// chat.js — чат між працівниками (у стилі Telegram)
+const HubChat = (() => {
+  const FAST = 3000, IDLE = 6000, SLOW = 30000;
+  const TZ = (() => { try { new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv" }); return "Europe/Kyiv"; } catch (e) { return "Europe/Kiev"; } })();
+  const COLORS = ["#d9534f", "#e07b39", "#c79a00", "#3a9d5d", "#1c9cb3", "#3d7be0", "#8d5fd3", "#c0489c"];
 
-  // ====== НАЛАШТУВАННЯ (підігнати під ваш застосунок) ======
-  const CFG = window.ChatConfig = Object.assign({
-    // ① як викликати сервер (Apps Script). Підлаштуйте під ваш існуючий виклик.
-    call: async function (action, payload) {
-      const r = await fetch(window.SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action: action, user: CFG.user() }, payload || {}))
-      });
-      return r.json();
-    },
-    // ② ім'я поточного працівника
-    user: function () { const u = window.currentUser; return u && (u.name || u); },
-    // ③ лічильник на кнопці вкладки: елемент з id="chatBadge"
-    onBadge: function (n) {
-      const el = document.getElementById('chatBadge');
-      if (el) { el.textContent = n > 99 ? '99+' : n; el.style.display = n ? '' : 'none'; }
-    }
-  }, window.ChatConfig || {});
+  let chats = [];
+  let seq = 0;
+  let openId = null;
+  let msgs = {};        // chatId -> повідомлення з сервера (за зростанням id)
+  let more = {};        // chatId -> є старіші
+  let pending = {};     // chatId -> надіслані, але ще не підтверджені
+  let drafts = {};      // chatId -> { text, photos, reply }
+  let people = null;
+  let reads = {};       // chatId -> id, який треба повідомити серверу
+  let readSent = {};
+  let tabEl = null, sheet = null, down = 0;
+  let started = false, version = 0, timer = 0, busy = false, failed = "", loaded = false;
+  let sound = true, audio = null, chain = Promise.resolve(), forceOnce = false;
+  try { sound = localStorage.getItem("awogi_chat_sound") !== "0"; } catch (e) {}
 
-  const OPEN_MS = 3000, IDLE_MS = 30000;
-  const PAT_L = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cg fill='none' stroke='%23000' stroke-opacity='.07' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='15' cy='18' r='5'/%3E%3Cpath d='M55 12l6 10M61 12l-6 10M70 55c4-8 12-8 14 0M16 62h8M20 58v8'/%3E%3Crect x='45' y='60' width='10' height='10' rx='3'/%3E%3C/g%3E%3C/svg%3E\")";
-  const PAT_D = PAT_L.replace('%23000', '%23fff').replace('.07', '.05');
+  // ---------- Фон і стилі ----------
+  const doodle = c => `<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 140 140" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 12c6 10 12 16 12 24a12 12 0 0 1-24 0c0-8 6-14 12-24z"/>
+    <path d="M86 18h22v14a11 11 0 0 1-22 0zM108 22h4a5 5 0 0 1 0 10h-4"/>
+    <circle cx="112" cy="96" r="7"/><path d="M30 92v16M22 100h16"/>
+    <path d="M70 62l4 9 10 1-7.500 7 2.500 10-9-5-9 5 2.500-10-7.500-7 10-1z"/>
+    <path d="M56 124q6-8 12 0t12 0 12 0"/><path d="M118 52l8 8m0-8l-8 8"/></svg>`;
+  const pattern = c => `url("data:image/svg+xml,${encodeURIComponent(doodle(c))}")`;
 
-  const CSS = `
-.ch-root{--panel:#fff;--txt:#111;--sub:#707579;--line:#e4e6e8;--acc:#3390ec;--me:#e1f6c9;--other:#fff;--bad:#e53935;--hov:#f2f4f6;
---bgc:linear-gradient(160deg,#cfe3c4,#e6efd6 50%,#c9dfe6);--pat:${PAT_L};
-display:flex;height:calc(100dvh - var(--ch-offset,130px));min-height:420px;background:var(--panel);color:var(--txt);
-font:15px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;border-radius:12px;overflow:hidden;position:relative}
-.ch-root.ch-dark{--panel:#17212b;--txt:#e8eef4;--sub:#7f91a4;--line:#0e1621;--acc:#5eb5f7;--me:#2b5278;--other:#182533;--hov:#202b36;
---bgc:linear-gradient(160deg,#0e1621,#15202e);--pat:${PAT_D}}
-.ch-root *{box-sizing:border-box}
-.ch-list{width:340px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
-.ch-h{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:17px}
-.ch-h b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ch-h small{display:block;color:var(--sub);font-size:12px;font-weight:400}
-.ch-ic{border:0;background:none;color:var(--acc);font-size:22px;line-height:1;cursor:pointer;padding:6px 8px;border-radius:8px}
-.ch-ic:hover{background:var(--hov)}
-.ch-list-items{flex:1;overflow-y:auto}
-.ch-it{display:flex;gap:10px;padding:10px 14px;cursor:pointer;align-items:center}
-.ch-it:hover{background:var(--hov)}.ch-it.on{background:var(--acc);color:#fff}
-.ch-it.on .ch-it-t span,.ch-it.on .ch-it-b span{color:#ffffffcc}
-.ch-av{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-weight:600;font-size:17px}
-.ch-it-m{flex:1;min-width:0}
-.ch-it-t,.ch-it-b{display:flex;justify-content:space-between;gap:8px;align-items:center}
-.ch-it-t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ch-it-t span{font-size:12px;color:var(--sub);flex:none}
-.ch-it-b span{color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
-.ch-bd{background:var(--acc);color:#fff;border-radius:11px;min-width:22px;height:22px;padding:0 6px;font-size:12px;font-style:normal;display:grid;place-items:center;flex:none}
-.ch-it.on .ch-bd{background:#fff;color:var(--acc)}
-.ch-pane{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bgc)}
-.ch-pane .ch-h{background:var(--panel)}
-.ch-empty{margin:auto;color:var(--sub);background:#0003;padding:6px 14px;border-radius:14px;color:#fff}
-.ch-msgs{flex:1;overflow-y:auto;padding:10px 12px;background-image:var(--pat);display:flex;flex-direction:column;gap:3px;-webkit-overflow-scrolling:touch}
-.ch-day{align-self:center;background:#0004;color:#fff;font-size:12px;padding:2px 10px;border-radius:12px;margin:8px 0}
-.ch-m{max-width:min(78%,520px);align-self:flex-start}.ch-m.me{align-self:flex-end}
-.ch-b{background:var(--other);padding:6px 10px 4px;border-radius:14px 14px 14px 4px;box-shadow:0 1px 1px #0002;position:relative;word-wrap:break-word;overflow-wrap:anywhere}
-.ch-m.me .ch-b{background:var(--me);border-radius:14px 14px 4px 14px}
-.ch-m.sel .ch-b{outline:2px solid var(--acc)}
-.ch-au{font-size:13px;font-weight:600;margin-bottom:1px}
-.ch-tx{white-space:pre-wrap}.ch-del{color:var(--sub);font-style:italic}
-.ch-rp{border-left:3px solid var(--acc);padding:1px 8px;margin:2px 0 4px;font-size:13px;color:var(--sub);background:#00000010;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ch-im{display:block;max-width:100%;max-height:300px;border-radius:10px;margin:2px 0;cursor:zoom-in;background:#0001;min-width:120px;min-height:80px;object-fit:cover}
-.ch-tm{float:right;margin:4px 0 0 10px;font-size:11px;color:var(--sub);line-height:1}
-.ch-m.fail .ch-b{background:#ffd9d6;color:#900}.ch-root.ch-dark .ch-m.fail .ch-b{background:#5a2323;color:#fff}
-.ch-acts{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}.ch-m.me .ch-acts{justify-content:flex-end}
-.ch-acts button{border:0;background:var(--panel);color:var(--txt);padding:6px 12px;border-radius:14px;font-size:13px;cursor:pointer;box-shadow:0 1px 2px #0003}
-.ch-acts .bad{color:var(--bad)}
-.ch-bar{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--panel);border-top:1px solid var(--line);font-size:13px}
-.ch-bar div{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:3px solid var(--acc);padding-left:8px;color:var(--sub)}
-.ch-bar img{height:44px;border-radius:6px}
-.ch-ro{padding:14px;text-align:center;background:var(--panel);color:var(--sub);border-top:1px solid var(--line)}
-.ch-cmp{display:flex;align-items:flex-end;gap:6px;padding:8px;background:var(--panel);border-top:1px solid var(--line)}
-.ch-cmp textarea{flex:1;resize:none;border:1px solid var(--line);background:var(--hov);color:var(--txt);border-radius:20px;padding:9px 14px;font:inherit;max-height:120px;outline:none}
-.ch-cmp textarea:focus{border-color:var(--acc)}
-.ch-send{width:42px;height:42px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:18px;cursor:pointer;flex:none}
-.ch-ov{position:absolute;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:5;padding:14px}
-.ch-ov.on{display:flex}
-.ch-md{background:var(--panel);border-radius:16px;width:min(420px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
-.ch-md h3{margin:0;padding:14px 16px;font-size:17px}
-.ch-mb{padding:0 16px 8px;overflow-y:auto}
-.ch-mb input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--hov);color:var(--txt);font:inherit;margin-bottom:8px}
-.ch-mb label{display:flex;gap:10px;align-items:center;padding:8px 2px;cursor:pointer}
-.ch-mb .opt{display:block;width:100%;text-align:left;border:0;background:var(--hov);color:var(--txt);padding:12px;border-radius:10px;margin-bottom:6px;font:inherit;cursor:pointer}
-.ch-mf{display:flex;gap:8px;justify-content:flex-end;padding:10px 16px 14px}
-.ch-mf button{border:0;padding:9px 16px;border-radius:10px;font:inherit;cursor:pointer;background:var(--hov);color:var(--txt)}
-.ch-mf .ok{background:var(--acc);color:#fff}
-.ch-lb img{max-width:100%;max-height:100%;border-radius:8px}
-.ch-err{color:var(--bad);font-size:13px;padding:0 16px 6px}
-@media(max-width:699px){.ch-list{width:100%;border:0}.ch-root.has-chat .ch-list{display:none}.ch-root:not(.has-chat) .ch-pane{display:none}.ch-m{max-width:86%}}
-@media(min-width:700px){.ch-back{display:none}}
-`;
+  const style = document.createElement("style");
+  style.textContent = `
+    :root{--ch-wall:linear-gradient(160deg,#dcf0e8,#e3ebf8);--ch-pat:${pattern("rgba(13,127,102,.16)")};--ch-me:#d6f4e6;--ch-me-ink:#10261e;--ch-me-time:#4f7a68;--ch-in:#fff;--ch-in-ink:#17212b}
+    @media (prefers-color-scheme:dark){:root{--ch-wall:linear-gradient(160deg,#0e1a20,#14222c);--ch-pat:${pattern("rgba(255,255,255,.07)")};--ch-me:#1f5a4c;--ch-me-ink:#eafff7;--ch-me-time:#9fd7c4;--ch-in:#1f2a36;--ch-in-ink:#e6edf4}}
+    .ch-app{display:flex;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--card);box-shadow:var(--shadow);min-height:360px}
+    .ch-list{display:flex;flex-direction:column;width:100%;min-width:0;background:var(--card)}
+    .ch-wide .ch-list{width:330px;flex:none;border-right:1px solid var(--line)}
+    .ch-conv{display:none;flex:1;min-width:0;flex-direction:column;background:var(--bg)}
+    .ch-wide .ch-conv,.ch-in .ch-conv{display:flex}
+    .ch-in:not(.ch-wide) .ch-list{display:none}
+    .ch-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--card);min-height:60px}
+    .ch-top h2{margin:0;font-size:19px;flex:1}
+    .ch-ib{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--tint);color:var(--brand);font-size:22px;font-weight:700;display:grid;place-items:center;padding:0}
+    .ch-ib.plain{background:transparent;color:var(--mute)}
+    .ch-rows{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
+    .ch-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);padding:11px 14px;font:inherit}
+    .ch-row.on{background:var(--tint)}
+    .ch-ava{flex:none;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;letter-spacing:-.5px}
+    .ch-ava.sm{width:40px;height:40px;font-size:15px}
+    .ch-mid{flex:1;min-width:0}
+    .ch-line{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+    .ch-line b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+    .ch-time{flex:none;font-size:12px;color:var(--mute)}
+    .ch-prev{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:2px}
+    .ch-prev span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute);font-size:14px}
+    .ch-bd{flex:none;min-width:22px;height:22px;border-radius:11px;background:var(--brand);color:var(--brand-ink);font-size:12px;font-weight:800;display:grid;place-items:center;padding:0 7px}
+    .ch-pp[hidden],.ch-convin[hidden],.ch-empty[hidden]{display:none}
+    .ch-convin{display:flex;flex-direction:column;flex:1;min-height:0}
+    .ch-empty{padding:40px 20px;text-align:center;color:var(--mute)}
+    .ch-sub{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ch-hd{flex:1;min-width:0;text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;padding:0}
+    .ch-hd b{display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ch-msgs{position:relative;flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px 10px 14px;background:var(--ch-pat),var(--ch-wall);background-size:140px 140px,auto}
+    .ch-day{display:flex;justify-content:center;margin:12px 0 8px}
+    .ch-day span{background:rgba(70,90,110,.55);color:#fff;font-size:12px;font-weight:700;padding:3px 11px;border-radius:99px}
+    .ch-m{display:flex;margin:2px 0}
+    .ch-m.me{justify-content:flex-end}
+    .ch-b{max-width:min(82%,520px);border-radius:16px;padding:7px 11px 5px;background:var(--ch-in);color:var(--ch-in-ink);box-shadow:0 1px 1px rgba(0,0,0,.12);text-align:left;position:relative;min-width:68px;cursor:pointer}
+    .ch-m.me .ch-b{background:var(--ch-me);color:var(--ch-me-ink);border-bottom-right-radius:5px}
+    .ch-m:not(.me) .ch-b{border-bottom-left-radius:5px}
+    .ch-m.fail .ch-b{outline:2px solid var(--bad)}
+    .ch-who{display:block;font-size:13px;font-weight:800;margin-bottom:2px}
+    .ch-txt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.35}
+    .ch-txt a{color:inherit;text-decoration:underline}
+    .ch-del{font-style:italic;opacity:.7}
+    .ch-meta{display:block;text-align:right;font-size:11px;margin-top:2px;opacity:.75;white-space:nowrap}
+    .ch-m.me .ch-meta{color:var(--ch-me-time);opacity:1}
+    .ch-q{display:block;border-left:3px solid var(--brand);background:rgba(127,127,127,.14);border-radius:6px;padding:3px 8px;margin-bottom:4px;font-size:13px;overflow:hidden}
+    .ch-q b{display:block;color:var(--brand)}
+    .ch-q span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
+    .ch-ph{display:grid;gap:3px;margin:2px 0 4px;grid-template-columns:repeat(2,1fr)}
+    .ch-ph.one{grid-template-columns:1fr}
+    .ch-ph button{padding:0;border:0;border-radius:10px;overflow:hidden;background:rgba(127,127,127,.2);aspect-ratio:1;display:grid;place-items:center;color:var(--mute);font-size:12px}
+    .ch-ph.one button{aspect-ratio:4/3;width:min(260px,64vw)}
+    .ch-ph img{width:100%;height:100%;object-fit:cover}
+    .ch-comp{border-top:1px solid var(--line);background:var(--card);padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+    .ch-bar{display:flex;align-items:center;gap:8px;margin-bottom:6px;padding:5px 10px;border-left:3px solid var(--brand);background:var(--tint);border-radius:8px;font-size:13px}
+    .ch-bar div{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ch-bar button{border:0;background:transparent;color:var(--mute);font-size:20px;padding:0 6px}
+    .ch-pick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+    .ch-pick button{position:relative;width:62px;height:62px;border:0;border-radius:10px;padding:0;overflow:hidden}
+    .ch-pick img{width:100%;height:100%;object-fit:cover}
+    .ch-pick button::after{content:"✕";position:absolute;top:2px;right:2px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:12px;display:grid;place-items:center}
+    .ch-in-row{display:flex;align-items:flex-end;gap:8px}
+    .ch-in-row textarea{flex:1;min-width:0;max-height:130px;min-height:46px;padding:11px 14px;font:inherit;font-size:16px;line-height:1.3;border:2px solid var(--line);border-radius:23px;background:var(--bg);color:var(--ink);resize:none;display:block}
+    .ch-in-row textarea:focus{outline:none;border-color:var(--brand)}
+    .ch-attach{position:relative;flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:22px;background:var(--tint);color:var(--brand);cursor:pointer}
+    .ch-attach input{position:absolute;width:1px;height:1px;opacity:0}
+    .ch-send{flex:none;width:46px;height:46px;border:0;border-radius:50%;background:var(--brand);color:var(--brand-ink);font-size:21px;font-weight:800;padding:0;display:grid;place-items:center}
+    .ch-send:disabled{opacity:.45}
+    .ch-ro{padding:14px;text-align:center;color:var(--mute);font-size:14px}
+    .ch-err{margin:6px 0 0;color:var(--bad);font-size:13px;font-weight:600}
+    .ch-down{position:absolute;right:14px;bottom:14px;width:44px;height:44px;border:0;border-radius:50%;background:var(--card);color:var(--brand);box-shadow:var(--shadow);font-size:20px;font-weight:800}
+    .ch-down i{position:absolute;top:-6px;right:-4px;font-style:normal;background:var(--brand);color:var(--brand-ink);border-radius:10px;min-width:20px;height:20px;font-size:12px;display:grid;place-items:center;padding:0 5px}
+    .ch-wrap{position:relative;flex:1;min-height:0;display:flex}
+    .ch-wrap .ch-msgs{flex:1}
+    .ch-sheet-bg{position:fixed;inset:0;z-index:45;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;overflow:auto;-webkit-overflow-scrolling:touch}
+    .ch-sheet{width:100%;max-width:520px;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom));max-height:92vh;overflow:auto;margin-top:auto}
+    .ch-sheet h3{margin:0 0 10px;font-size:19px}
+    .ch-sheet label.ch-l{display:block;font-weight:700;margin:12px 0 6px}
+    .ch-sheet input[type=text],.ch-sheet textarea{display:block;width:100%;min-height:48px;padding:12px;font:inherit;font-size:16px;border:2px solid var(--line);border-radius:13px;background:var(--card);color:var(--ink)}
+    .ch-act{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:13px;background:var(--card);color:var(--ink);font:inherit;font-weight:700;padding:14px 16px;margin-top:8px;min-height:50px}
+    .ch-act.main{background:var(--brand);color:var(--brand-ink);border-color:var(--brand);text-align:center}
+    .ch-act.red{color:var(--bad);border-color:var(--bad)}
+    .ch-act:disabled{opacity:.5}
+    .ch-ppl{max-height:280px;overflow:auto;-webkit-overflow-scrolling:touch;margin-top:8px}
+    .ch-pp{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:16px;width:100%;background:transparent;border-left:0;border-right:0;border-bottom:0;color:var(--ink);text-align:left;font-family:inherit}
+    .ch-pp input{width:24px;height:24px;flex:none;accent-color:var(--brand)}
+    .ch-pp span{flex:1;min-width:0;overflow-wrap:anywhere}
+    .ch-pp em{font-style:normal;font-size:12px;color:var(--mute)}
+    .ch-view{position:fixed;inset:0;z-index:60;background:#000;display:grid;place-items:center;padding:10px}
+    .ch-view img{max-width:100%;max-height:100%;object-fit:contain}
+  `;
+  document.head.appendChild(style);
 
-  // ====== СТАН ======
-  const S = { root: null, me: '', manager: false, users: [], chats: [], cur: null, box: {}, sel: null, reply: null, photo: null,
-              tOpen: null, tIdle: null, shown: false, beat: 0, busy: false };
-  const COLORS = ['#e17076', '#7bc862', '#e5ca77', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'];
+  // ---------- Дрібниці ----------
+  const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  const colorOf = s => COLORS[hash(s) % COLORS.length];
+  const me = () => (window.ME && ME.name) || "";
+  const isMe = name => String(name).trim().toLowerCase() === me().trim().toLowerCase();
+  const isManager = () => window.ME && ME.role === "менеджер азс";
+  const short = name => { const p = String(name || "").trim().split(/\s+/); return p.length > 1 ? p[1] + " " + p[0] : p[0] || ""; };
+  const initials = name => { const p = String(name || "").trim().split(/\s+/); return ((p[1] || p[0] || "?")[0] + (p[1] ? p[0][0] : (p[0] || "")[1] || "")).toUpperCase(); };
+  const msgError = e => e && e.name === "TypeError" ? "Немає зв’язку із сервером" : (e && e.message) || "Помилка";
+  const clock = ms => new Date(ms).toLocaleTimeString("uk-UA", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+  const dayKey = ms => new Date(ms).toLocaleDateString("en-CA", { timeZone: TZ });
+  function dayLabel(ms) {
+    const k = dayKey(ms);
+    if (k === dayKey(Date.now())) return "Сьогодні";
+    if (k === dayKey(Date.now() - 864e5)) return "Вчора";
+    const same = k.slice(0, 4) === dayKey(Date.now()).slice(0, 4);
+    return new Date(ms).toLocaleDateString("uk-UA", Object.assign({ timeZone: TZ, day: "numeric", month: "long" }, same ? {} : { year: "numeric" }));
+  }
+  function listTime(ms) {
+    const k = dayKey(ms);
+    if (k === dayKey(Date.now())) return clock(ms);
+    if (k === dayKey(Date.now() - 864e5)) return "Вчора";
+    return new Date(ms).toLocaleDateString("uk-UA", { timeZone: TZ, day: "2-digit", month: "2-digit" });
+  }
+  function fmt(text) {
+    return esc(text).replace(/(https?:\/\/[^\s<]+)/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+  }
+  const isWide = () => tabEl && tabEl.querySelector(".ch-app") && tabEl.querySelector(".ch-app").classList.contains("ch-wide");
+  const visible = () => !!(tabEl && tabEl.offsetParent !== null);
+  const chatById = id => chats.find(c => c.id === id);
+  const lastIdOf = id => { const a = msgs[id] || []; return a.length ? a[a.length - 1].id : 0; };
+  const typeSub = c => c.type === "general" ? "Усі працівники" : c.type === "announce" ? "Пише лише менеджер"
+    : c.type === "channel" ? "Канал · пише лише менеджер" : c.type === "group" ? `Група · ${c.members.length} учасн.` : "Особисте повідомлення";
 
-  // ====== УТИЛІТИ ======
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const hm = ts => new Date(ts).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-  const dayKey = ts => new Date(ts).toDateString();
-  function dayLabel(ts) {
-    const d = new Date(ts), n = new Date();
-    if (d.toDateString() === n.toDateString()) return 'Сьогодні';
-    if (d.toDateString() === new Date(n - 864e5).toDateString()) return 'Вчора';
-    return d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
-  }
-  function shortTime(ts) {
-    if (!ts) return '';
-    return dayKey(ts) === new Date().toDateString() ? hm(ts) : new Date(ts).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
-  }
-  function colorOf(name) { let h = 0; String(name).split('').forEach(c => h = (h * 31 + c.charCodeAt(0)) >>> 0); return COLORS[h % COLORS.length]; }
-  const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const chat = () => S.chats.find(c => c.id === S.cur);
-  const box = id => S.box[id || S.cur] || (S.box[id || S.cur] = { msgs: [], pend: [], more: true, ver: '' });
-  const $ = sel => S.root.querySelector(sel);
-  const wide = () => window.matchMedia('(min-width:700px)').matches;
-
-  async function api(a, p) {
-    const r = await CFG.call(a, p);
-    if (!r || r.ok === false) throw new Error((r && r.error) || 'Помилка зв’язку');
-    return r;
-  }
-  function isDark() {
-    const d = document.documentElement, b = document.body;
-    const has = k => d.classList.contains(k) || b.classList.contains(k);
-    if (has('dark') || d.dataset.theme === 'dark' || b.dataset.theme === 'dark') return true;
-    if (has('light') || d.dataset.theme === 'light' || b.dataset.theme === 'light') return false;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  }
-  function beep() {
-    try {
-      const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-      const c = S.ac || (S.ac = new A()), o = c.createOscillator(), g = c.createGain();
-      o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = 0.05;
-      o.start(); o.stop(c.currentTime + 0.12);
-    } catch (e) {}
+  function avatar(c, cls) {
+    const bg = c.type === "general" ? "#0d7f66" : c.type === "announce" ? "#e07b39" : c.type === "channel" ? "#8d5fd3" : colorOf(c.name);
+    const text = c.type === "announce" ? "📣" : c.type === "general" ? "З" : c.type === "channel" ? "#" : initials(c.name);
+    return `<span class="ch-ava ${cls || ""}" style="background:${bg}">${esc(text)}</span>`;
   }
 
-  // ====== СПИСОК ЧАТІВ ======
-  async function loadList() {
-    try {
-      const r = await api('chat_list');
-      S.me = r.me; S.manager = r.manager; S.users = r.users; S.chats = r.chats;
-      CFG.onBadge(S.chats.reduce((s, c) => s + c.unread, 0));
-      if (S.root) { renderList(); if (S.cur) renderHead(); }
-    } catch (e) {}
+  async function call(op, extra) {
+    const result = await api("chat", Object.assign({ op }, extra || {}));
+    if (!result || result.error) throw new Error(result ? result.error : "Порожня відповідь сервера");
+    return result;
   }
-  function avatar(c) {
-    const ic = { general: '👥', announce: '📢', channel: '📣' }[c.type];
-    return `<div class="ch-av" style="background:${colorOf(c.name)}">${ic || esc(initials(c.name))}</div>`;
+
+  // ---------- Список чатів ----------
+  function sortedChats() {
+    const pin = { announce: 0, general: 1 };
+    return chats.slice().sort((a, b) => {
+      const pa = a.type in pin ? pin[a.type] : 9, pb = b.type in pin ? pin[b.type] : 9;
+      if (pa !== pb) return pa - pb;
+      return ((b.last && b.last.time) || 0) - ((a.last && a.last.time) || 0) || a.name.localeCompare(b.name, "uk");
+    });
   }
+
   function preview(c) {
-    if (!c.last.ts) return c.desc || 'Немає повідомлень';
-    const who = c.last.author === S.me ? 'Ви: ' : (c.type === 'direct' || c.type === 'announce' || c.type === 'channel' ? '' : c.last.author + ': ');
-    return who + c.last.text;
+    const l = c.last;
+    if (!l) return c.desc ? esc(c.desc) : "Повідомлень поки немає";
+    const body = l.deleted ? "Повідомлення видалено" : (l.photo && !l.text ? "📷 Фото" : (l.photo ? "📷 " : "") + l.text);
+    const who = c.type === "direct" ? (isMe(l.from) ? "Ви: " : "") : (isMe(l.from) ? "Ви: " : short(l.from) + ": ");
+    return esc(who + body);
   }
+
   function renderList() {
-    const pin = c => (c.type === 'general' ? 0 : c.type === 'announce' ? 1 : 2);
-    const arr = S.chats.slice().sort((a, b) => pin(a) - pin(b) || b.last.ts - a.last.ts);
-    $('.ch-list-items').innerHTML = arr.map(c =>
-      `<div class="ch-it ${c.id === S.cur ? 'on' : ''}" data-id="${esc(c.id)}">${avatar(c)}<div class="ch-it-m">
-<div class="ch-it-t"><b>${esc(c.name)}</b><span>${shortTime(c.last.ts)}</span></div>
-<div class="ch-it-b"><span>${esc(preview(c))}</span>${c.unread ? `<i class="ch-bd">${c.unread}</i>` : ''}</div></div></div>`).join('')
-      || '<div class="ch-empty" style="margin:20px">Завантаження…</div>';
+    badge();
+    const el = tabEl && tabEl.querySelector("[data-list]");
+    if (!el) return;
+    const list = sortedChats();
+    el.innerHTML = list.length ? list.map(c => {
+      const unread = c.id === openId && visible() ? 0 : c.unread;
+      return `<button type="button" class="ch-row ${c.id === openId ? "on" : ""}" data-chat="${esc(c.id)}">
+        ${avatar(c)}
+        <span class="ch-mid"><span class="ch-line"><b>${esc(c.type === "direct" ? short(c.name) : c.name)}</b><span class="ch-time">${c.last ? listTime(c.last.time) : ""}</span></span>
+        <span class="ch-prev"><span>${preview(c)}</span>${unread ? `<i class="ch-bd">${unread > 99 ? "99+" : unread}</i>` : ""}</span></span>
+      </button>`;
+    }).join("") : `<div class="ch-empty">${loaded ? "Чатів немає" : "Завантаження…"}</div>`;
+    badge();
   }
 
-  // ====== ВІДКРИТИЙ ЧАТ ======
-  function subtitle(c) {
-    if (c.type === 'general') return 'Усі працівники';
-    if (c.type === 'announce') return 'Канал · пише менеджер';
-    if (c.type === 'channel') return 'Канал · ' + (c.desc || 'пише менеджер');
-    if (c.type === 'group') return c.members.length + ' учасн.';
-    return '';
+  function badge() {
+    const button = document.querySelector('#tabs [data-k="chat"]');
+    if (!button) return;
+    const total = chats.reduce((s, c) => s + (c.id === openId && visible() ? 0 : c.unread), 0);
+    button.textContent = total ? `Чат (${total > 99 ? "99+" : total})` : "Чат";
   }
+
+  // ---------- Діалог ----------
   function renderHead() {
-    const c = chat(); if (!c) return;
-    const canManage = c.type === 'group' && (c.creator === S.me || S.manager);
-    $('.ch-pane .ch-h').innerHTML = `<button class="ch-ic ch-back" data-a="back">‹</button>${avatar(c).replace('ch-av"', 'ch-av" style="width:38px;height:38px;font-size:15px;')}
-<b>${esc(c.name)}<small>${esc(subtitle(c))}</small></b>${canManage ? '<button class="ch-ic" data-a="members" title="Учасники">👥</button>' : ''}`;
+    const el = tabEl && tabEl.querySelector("[data-head]");
+    const c = chatById(openId);
+    if (!el) return;
+    if (!c) { el.innerHTML = ""; return; }
+    el.innerHTML = `<button type="button" class="ch-ib plain" data-act="back" aria-label="Назад">‹</button>
+      ${avatar(c, "sm")}
+      <button type="button" class="ch-hd" data-act="info"><b>${esc(c.type === "direct" ? short(c.name) : c.name)}</b><span class="ch-sub">${esc(typeSub(c))}</span></button>
+      ${c.type === "group" || c.type === "channel" ? '<button type="button" class="ch-ib plain" data-act="info" aria-label="Про чат">ⓘ</button>' : ""}`;
   }
-  async function openChat(id) {
-    S.cur = id; S.sel = null; S.reply = null; S.photo = null;
-    S.root.classList.add('has-chat');
-    const c = chat(); if (!c) return;
-    $('.ch-pane').innerHTML = `<div class="ch-h"></div><div class="ch-msgs"></div><div class="ch-dock"></div>`;
-    renderHead(); renderDock(); renderList();
-    const b = box(id);
-    $('.ch-msgs').addEventListener('scroll', onScroll);
-    renderMsgs(true);
+
+  function allMessages(id) { return (msgs[id] || []).concat(pending[id] || []); }
+
+  function bubble(m, c, prev) {
+    const mine = m.pending ? true : isMe(m.from);
+    const gap = !prev || prev.from !== m.from || m.time - prev.time > 600000 || prev.deleted !== m.deleted;
+    const showName = !mine && gap && c.type !== "direct";
+    const photos = (m.photos || []).map(p => m.pending
+      ? `<button type="button" data-view-src="${esc(p)}"><img src="${esc(p)}" alt=""></button>`
+      : `<button type="button" data-ph="${m.id}:${esc(p)}" data-msg-photo="${m.id}:${esc(p)}">…</button>`).join("");
+    const quote = m.quote ? `<span class="ch-q"><b>${esc(short(m.quote.from))}</b><span>${m.quote.photo && !m.quote.text ? "📷 Фото" : esc(m.quote.text)}</span></span>` : "";
+    const body = m.deleted ? `<span class="ch-txt ch-del">Повідомлення видалено</span>`
+      : `${quote}${photos ? `<span class="ch-ph ${photos.split("<button").length === 2 ? "one" : ""}">${photos}</span>` : ""}${m.text ? `<span class="ch-txt">${fmt(m.text)}</span>` : ""}`;
+    const status = m.pending ? (m.state === "failed" ? " ❗" : " ⏳") : mine ? " ✓" : "";
+    return `<div class="ch-m ${mine ? "me" : ""} ${m.state === "failed" ? "fail" : ""}">
+      <div class="ch-b" role="button" tabindex="0" data-msg="${m.pending ? "p:" + esc(m.rid) : m.id}">
+        ${showName ? `<span class="ch-who" style="color:${colorOf(m.from)}">${esc(short(m.from))}</span>` : ""}${body}
+        <span class="ch-meta">${m.state === "failed" ? "Не надіслано. Натисніть" : clock(m.time)}${status}</span>
+      </div></div>`;
+  }
+
+  function renderMsgs(keep) {
+    const box = tabEl && tabEl.querySelector("[data-msgs]");
+    const c = chatById(openId);
+    if (!box || !c) return;
+    const before = { top: box.scrollTop, height: box.scrollHeight, near: box.scrollHeight - box.scrollTop - box.clientHeight < 140 };
+    const list = allMessages(openId);
+    let html = "", prev = null, day = "";
+    if (more[openId]) html += `<div class="ch-day"><span>Завантаження…</span></div>`;
+    if (!list.length) html += `<div class="ch-empty">${msgs[openId] ? "Повідомлень поки немає. Напишіть першим!" : "Завантаження…"}</div>`;
+    list.forEach(m => {
+      const k = dayKey(m.time);
+      if (k !== day) { day = k; html += `<div class="ch-day"><span>${esc(dayLabel(m.time))}</span></div>`; prev = null; }
+      html += bubble(m, c, prev);
+      prev = m;
+    });
+    box.innerHTML = html;
+    if (keep === "bottom" || (keep !== "top" && before.near)) box.scrollTop = box.scrollHeight;
+    else if (keep === "top") box.scrollTop = box.scrollHeight - before.height + before.top;
+    else box.scrollTop = before.top;
+    renderDown();
+    loadVisiblePhotos();
+  }
+
+  function renderDown() {
+    const box = tabEl && tabEl.querySelector("[data-msgs]");
+    const old = tabEl && tabEl.querySelector("[data-down]");
+    if (!box || !old) return;
+    const away = box.scrollHeight - box.scrollTop - box.clientHeight > 220;
+    if (!away) down = 0;
+    old.hidden = !away;
+    old.innerHTML = `↓${down ? `<i>${down}</i>` : ""}`;
+  }
+
+  function renderComp() {
+    const el = tabEl && tabEl.querySelector("[data-comp]");
+    const c = chatById(openId);
+    if (!el) return;
+    if (!c) { el.innerHTML = ""; return; }
+    if (!c.canWrite) { el.innerHTML = `<div class="ch-ro">Писати в цьому чаті може лише менеджер АЗС</div>`; return; }
+    const d = drafts[c.id] || (drafts[c.id] = { text: "", photos: [], reply: null });
+    el.innerHTML = `
+      ${d.reply ? `<div class="ch-bar"><div><b>${esc(short(d.reply.from))}</b>: ${esc(d.reply.text || "📷 Фото")}</div><button type="button" data-act="unreply" aria-label="Скасувати відповідь">✕</button></div>` : ""}
+      ${d.photos.length ? `<div class="ch-pick">${d.photos.map((p, i) => `<button type="button" data-rm="${i}" aria-label="Прибрати фото"><img src="${p}" alt=""></button>`).join("")}</div>` : ""}
+      <div class="ch-in-row">
+        <label class="ch-attach" aria-label="Додати фото">📎<input type="file" accept="image/*" multiple data-file></label>
+        <textarea rows="1" placeholder="Повідомлення" data-text maxlength="2000"></textarea>
+        <button type="button" class="ch-send" data-act="send" aria-label="Надіслати">➤</button>
+      </div>
+      <div class="ch-err" data-cerr></div>`;
+    const t = el.querySelector("[data-text]");
+    t.value = d.text;
+    grow(t);
+  }
+
+  function grow(t) { t.style.height = "auto"; t.style.height = Math.min(130, t.scrollHeight + 2) + "px"; }
+
+  // Фото тягнемо з сервера лише для видимих повідомлень і запам’ятовуємо
+  const photoCache = {};
+  const photoBusy = {};
+  function loadVisiblePhotos() {
+    if (!tabEl) return;
+    tabEl.querySelectorAll("[data-ph]").forEach(btn => {
+      const key = btn.dataset.ph;
+      if (photoCache[key]) { btn.innerHTML = `<img src="${photoCache[key]}" alt="">`; btn.dataset.src = photoCache[key]; return; }
+      if (photoBusy[key]) return;
+      photoBusy[key] = true;
+      const [id, photoId] = key.split(":");
+      const v = version;
+      call("photo", { id: Number(id), photoId }).then(r => {
+        if (v !== version) return;
+        photoCache[key] = r.image;
+        tabEl && tabEl.querySelectorAll("[data-ph]").forEach(b => {
+          if (b.dataset.ph === key) { b.innerHTML = `<img src="${r.image}" alt="">`; b.dataset.src = r.image; }
+        });
+      }).catch(() => { photoBusy[key] = false; tabEl && tabEl.querySelectorAll("[data-ph]").forEach(b => { if (b.dataset.ph === key) b.textContent = "Не вдалося"; }); });
+    });
+  }
+
+  // ---------- Дані ----------
+  function addMessages(id, list) {
+    const arr = msgs[id] || (msgs[id] = []);
+    let added = 0;
+    list.forEach(m => {
+      if (!arr.some(x => x.id === m.id)) { arr.push(m); added++; }
+      if (pending[id]) pending[id] = pending[id].filter(p => p.rid !== m.rid);
+    });
+    arr.sort((a, b) => a.id - b.id);
+    return added;
+  }
+
+  function applyDeleted(id, ids) {
+    (msgs[id] || []).forEach(m => {
+      if (ids.indexOf(m.id) !== -1) { m.deleted = true; m.text = ""; m.photos = []; m.quote = null; }
+    });
+  }
+
+  function markRead() {
+    if (!openId || !visible() || document.hidden) return;
+    const id = lastIdOf(openId);
+    if (id > (readSent[openId] || 0) && id > (reads[openId] || 0)) {
+      reads[openId] = id;
+      const c = chatById(openId);
+      if (c) c.unread = 0;
+      schedule(250);
+    }
+  }
+
+  function beep() {
+    if (!sound || !audio) return;
     try {
-      if (!b.msgs.length) {
-        const r = await api('chat_history', { chatId: id, before: 0 });
-        b.msgs = r.msgs; b.more = r.more;
-      }
-    } catch (e) { toastErr('Не вдалося завантажити чат'); }
-    if (S.cur === id) { renderMsgs(true); markRead(); schedule(); }
-  }
-  function closeChat() {
-    S.cur = null; S.root.classList.remove('has-chat');
-    $('.ch-pane').innerHTML = '<div class="ch-empty">Оберіть чат</div>';
-    renderList(); schedule();
-  }
-  function toastErr(t) { const m = $('.ch-msgs'); if (m) { /* тихо: помилка зникне при наступному опитуванні */ } console.warn(t); }
-
-  function renderDock() {
-    const c = chat(), d = $('.ch-dock'); if (!c || !d) return;
-    if (!c.canWrite) { d.innerHTML = '<div class="ch-ro">Писати тут може лише менеджер</div>'; return; }
-    let bar = '';
-    if (S.reply) bar += `<div class="ch-bar"><div>↩ ${esc(S.reply.a)}: ${esc(S.reply.t)}</div><button class="ch-ic" data-a="cancel-reply">✕</button></div>`;
-    if (S.photo) bar += `<div class="ch-bar"><img src="${S.photo}"><div>Фото додано</div><button class="ch-ic" data-a="cancel-photo">✕</button></div>`;
-    d.innerHTML = `${bar}<div class="ch-cmp"><button class="ch-ic" data-a="attach" title="Фото">📎</button>
-<textarea rows="1" placeholder="Повідомлення"></textarea><button class="ch-send" data-a="send">➤</button>
-<input type="file" accept="image/*" hidden></div>`;
-    const ta = d.querySelector('textarea');
-    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
-    ta.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey && !window.matchMedia('(pointer:coarse)').matches) { e.preventDefault(); send(); }
-    });
-    d.querySelector('input[type=file]').addEventListener('change', onFile);
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine"; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.12, audio.currentTime + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.25);
+      o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.27);
+    } catch (e) {}
   }
 
-  // ====== ПОВІДОМЛЕННЯ ======
-  function items(b) {
-    const mine = b.pend.map(p => Object.assign({ key: p.cid }, p));
-    return b.msgs.map(m => Object.assign({ key: String(m.id), state: 'ok' }, m)).concat(mine);
-  }
-  function renderMsgs(stick) {
-    const c = chat(), el = $('.ch-msgs'); if (!c || !el) return;
-    const b = box();
-    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    let last = '', html = '';
-    items(b).forEach(m => {
-      const dk = dayKey(m.ts);
-      if (dk !== last) { html += `<div class="ch-day">${dayLabel(m.ts)}</div>`; last = dk; }
-      const me = m.author === S.me, sel = S.sel === m.key;
-      const showAu = !me && ['general', 'group'].indexOf(c.type) >= 0;
-      const st = m.state === 'pend' ? ' ⏳' : m.state === 'fail' ? ' ⚠' : '';
-      let acts = '';
-      if (sel) {
-        if (m.state === 'fail') acts = '<button data-a="retry">Повторити</button><button class="bad" data-a="drop">Скасувати</button>';
-        else if (m.state === 'ok' && !m.del) {
-          if (c.canWrite) acts += '<button data-a="reply">Відповісти</button>';
-          if (me || S.manager) acts += '<button class="bad" data-a="del">Видалити</button>';
-        }
-      }
-      html += `<div class="ch-m ${me ? 'me' : ''} ${m.state === 'fail' ? 'fail' : ''} ${sel ? 'sel' : ''}" data-k="${esc(m.key)}"><div class="ch-b">`
-        + (showAu ? `<div class="ch-au" style="color:${colorOf(m.author)}">${esc(m.author)}</div>` : '')
-        + (m.reply ? `<div class="ch-rp">${esc(m.reply.t || m.reply.a + ': ' + (m.reply.tx || ''))}</div>` : '')
-        + (m.del ? '<div class="ch-del">Повідомлення видалено</div>' : '')
-        + ((m.img || m.imgLocal) && !m.del ? `<img class="ch-im" data-a="zoom" src="${esc(m.img || m.imgLocal)}" loading="lazy">` : '')
-        + (m.text ? `<div class="ch-tx">${esc(m.text)}</div>` : '')
-        + `<span class="ch-tm">${hm(m.ts)}${st}</span><div style="clear:both"></div></div>`
-        + (acts ? `<div class="ch-acts">${acts}</div>` : '') + '</div>';
-    });
-    const prevH = el.scrollHeight, prevT = el.scrollTop;
-    el.innerHTML = html || '<div class="ch-empty">Повідомлень ще немає</div>';
-    if (stick || near) el.scrollTop = el.scrollHeight;
-    else el.scrollTop = prevT + (el.scrollHeight - prevH) * 0;
-  }
-  async function onScroll(e) {
-    const el = e.target, b = box();
-    if (el.scrollTop > 40 || !b.more || b.loading || !b.msgs.length) return;
-    b.loading = true;
-    const h = el.scrollHeight, id = S.cur;
-    try {
-      const r = await api('chat_history', { chatId: id, before: b.msgs[0].id });
-      b.more = r.more; merge(b, r.msgs);
-      if (S.cur === id) { renderMsgs(false); el.scrollTop = el.scrollHeight - h; }
-    } catch (x) {}
-    b.loading = false;
-  }
-  function merge(b, arr) {
-    let changed = false;
-    arr.forEach(n => {
-      const i = b.msgs.findIndex(x => x.id === n.id);
-      if (i < 0) { b.msgs.push(n); changed = true; }
-      else if (JSON.stringify(b.msgs[i]) !== JSON.stringify(n)) { b.msgs[i] = n; changed = true; }
-      if (n.cid) b.pend = b.pend.filter(p => p.cid !== n.cid);
-    });
-    b.msgs.sort((a, c) => a.id - c.id);
-    return changed;
-  }
-
-  // ====== ОПИТУВАННЯ ======
   async function poll() {
-    const id = S.cur; if (!id || S.busy) return;
-    const b = box(id); S.busy = true;
+    if (!started || busy) return;
+    busy = true;
+    const v = version;
+    const sendReads = Object.keys(reads).map(chat => ({ chat, id: reads[chat] }));
+    const open = openId && visible() ? openId : null;
+    const forced = forceOnce; forceOnce = false;
+    const arr = open ? msgs[open] : null;
     try {
-      const after = b.msgs.length ? b.msgs[b.msgs.length - 1].id : 0;
-      const r = await api('chat_poll', { chatId: id, after: after, ver: b.ver });
-      if (S.cur !== id) return;
+      const r = await call("poll", {
+        seq, reads: sendReads, open,
+        after: arr && arr.length ? arr[arr.length - 1].id : 0,
+        from: arr && arr.length ? arr[0].id : 0,
+        force: !loaded || forced
+      });
+      if (v !== version) return;
+      sendReads.forEach(x => { readSent[x.chat] = Math.max(readSent[x.chat] || 0, x.id); if (reads[x.chat] === x.id) delete reads[x.chat]; });
+      failed = "";
       if (!r.same) {
-        b.ver = r.ver || '';
-        if (r.gap) { const h = await api('chat_history', { chatId: id, before: 0 }); b.msgs = h.msgs; b.more = h.more; renderMsgs(true); }
-        else {
-          const known = new Set(b.msgs.map(m => m.id));
-          const incoming = r.msgs.filter(m => !known.has(m.id) && m.author !== S.me);
-          if (merge(b, r.msgs)) renderMsgs(false);
-          if (incoming.length) { beep(); markRead(); }
+        const oldUnread = chats.reduce((s, c) => s + c.unread, 0);
+        seq = r.seq;
+        chats = r.chats;
+        loaded = true;
+        let incoming = 0;
+        if (open && r.open) {
+          const newer = r.open.messages.filter(m => !isMe(m.from)).length;
+          const added = addMessages(open, r.open.messages);
+          applyDeleted(open, r.open.deleted);
+          incoming = newer;
+          if (added || r.open.deleted.length) {
+            const box = tabEl && tabEl.querySelector("[data-msgs]");
+            const near = box && box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+            if (!near && newer) down += newer;
+            renderMsgs(r.open.messages.some(m => isMe(m.from)) ? "bottom" : undefined);
+          }
         }
+        const total = chats.reduce((s, c) => s + (c.id === open ? 0 : c.unread), 0);
+        if (incoming || total > oldUnread) beep();
+        renderList(); renderHead();
+        markRead();
       }
-      if (++S.beat % 5 === 0) loadList();
-    } catch (e) {} finally { S.busy = false; }
-  }
-  async function markRead() {
-    const c = chat(); if (!c) return;
-    c.unread = 0; renderList(); CFG.onBadge(S.chats.reduce((s, x) => s + x.unread, 0));
-    try { await api('chat_read', { chatId: c.id }); } catch (e) {}
-  }
-  function schedule() {
-    clearInterval(S.tOpen); clearInterval(S.tIdle);
-    S.tIdle = setInterval(() => { if (!(S.shown && S.cur)) loadList(); if (S.root) S.root.classList.toggle('ch-dark', isDark()); }, IDLE_MS);
-    if (S.shown && S.cur) S.tOpen = setInterval(() => { if (document.visibilityState !== 'hidden') poll(); }, OPEN_MS);
+    } catch (e) {
+      if (v !== version) return;
+      failed = msgError(e);
+    } finally {
+      busy = false;
+      renderBanner();
+      if (v === version) schedule();
+    }
   }
 
-  // ====== ВІДПРАВКА ======
-  async function send() {
-    const c = chat(); if (!c || !c.canWrite) return;
-    const ta = $('.ch-cmp textarea'), text = ta.value.trim();
-    if (!text && !S.photo) return;
-    const m = { cid: uid(), author: S.me, text: text, imgLocal: S.photo, ts: Date.now(), state: 'pend',
-                reply: S.reply ? { id: S.reply.id, t: S.reply.a + ': ' + S.reply.t } : null };
-    box().pend.push(m);
-    S.reply = null; S.photo = null; S.sel = null;
-    renderDock(); renderMsgs(true);
-    $('.ch-cmp textarea').focus();
-    doSend(m, c.id);
+  function renderBanner() {
+    const el = tabEl && tabEl.querySelector("[data-banner]");
+    if (el) { el.hidden = !failed; el.textContent = failed ? failed + ". Пробуємо знову…" : ""; }
   }
-  async function doSend(m, chatId) {
-    m.state = 'pend';
-    const b = box(chatId);
+
+  function schedule(ms) {
+    clearTimeout(timer);
+    if (!started) return;
+    const wait = ms || (document.hidden ? SLOW : visible() ? (openId ? FAST : IDLE) : SLOW);
+    timer = setTimeout(poll, failed && !ms ? 8000 : wait);
+  }
+
+  async function loadMore() {
+    const arr = msgs[openId];
+    if (!arr || !more[openId] || !arr.length || loadMore.busy) return;
+    loadMore.busy = true;
+    const id = openId, v = version;
     try {
-      const r = await api('chat_send', { chatId: chatId, text: m.text, photo: m.imgLocal || '', replyTo: m.reply ? m.reply.id : 0, cid: m.cid });
-      b.pend = b.pend.filter(x => x !== m);
-      merge(b, [r.msg]);
-    } catch (e) { m.state = 'fail'; }
-    if (S.cur === chatId) renderMsgs(true);
-    loadList();
-  }
-  function onFile(e) {
-    const f = e.target.files[0]; if (!f) return;
-    const img = new Image(), url = URL.createObjectURL(f);
-    img.onload = () => {
-      const k = Math.min(1, 1280 / Math.max(img.width, img.height));
-      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-      S.photo = cv.toDataURL('image/jpeg', 0.75); URL.revokeObjectURL(url);
-      const keep = $('.ch-cmp textarea').value; renderDock(); $('.ch-cmp textarea').value = keep;
-    };
-    img.src = url;
+      const r = await call("open", { chat: id, before: arr[0].id });
+      if (v !== version) return;
+      addMessages(id, r.messages);
+      more[id] = r.more;
+      if (openId === id) renderMsgs("top");
+    } catch (e) {} finally { loadMore.busy = false; }
   }
 
-  // ====== ВІКНА ======
-  function modal(title, body, okLabel, onOk) {
-    const ov = $('.ch-ov');
-    ov.innerHTML = `<div class="ch-md"><h3>${esc(title)}</h3><div class="ch-mb">${body}</div><div class="ch-err"></div>
-<div class="ch-mf"><button data-a="mclose">Закрити</button>${okLabel ? `<button class="ok" data-a="mok">${esc(okLabel)}</button>` : ''}</div></div>`;
-    ov.classList.add('on'); ov._ok = onOk;
-  }
-  const closeModal = () => { const ov = $('.ch-ov'); ov.classList.remove('on'); ov.classList.remove('ch-lb'); ov.innerHTML = ''; ov._ok = null; };
-  const others = () => S.users.filter(u => u !== S.me);
-  const checks = (sel) => others().map(u => `<label><input type="checkbox" value="${esc(u)}" ${sel && sel.indexOf(u) >= 0 ? 'checked' : ''}> ${esc(u)}</label>`).join('');
-
-  function menuNew() {
-    modal('Новий чат',
-      '<button class="opt" data-a="n-direct">💬 Особистий чат</button><button class="opt" data-a="n-group">👥 Створити групу</button>'
-      + (S.manager ? '<button class="opt" data-a="n-channel">📣 Створити канал (пишете лише ви)</button>' : ''));
-  }
-  function newGroup() {
-    modal('Нова група', `<input type="text" placeholder="Назва групи" maxlength="60">${checks()}`, 'Створити', async ov => {
-      const name = ov.querySelector('input[type=text]').value.trim();
-      const members = [...ov.querySelectorAll('input[type=checkbox]:checked')].map(i => i.value);
-      const r = await api('chat_create', { type: 'group', name: name, members: members });
-      await loadList(); openChat(r.id);
-    });
-  }
-  function newChannel() {
-    modal('Новий канал', '<input type="text" placeholder="Назва каналу" maxlength="60"><input type="text" placeholder="Тематика (необов’язково)" maxlength="200">', 'Створити', async ov => {
-      const t = ov.querySelectorAll('input[type=text]');
-      const r = await api('chat_create', { type: 'channel', name: t[0].value.trim(), desc: t[1].value.trim() });
-      await loadList(); openChat(r.id);
-    });
-  }
-  function newDirect() {
-    modal('Особистий чат', others().map(u => `<button class="opt" data-a="direct" data-u="${esc(u)}">${esc(u)}</button>`).join('') || 'Немає працівників');
-  }
-  function editMembers() {
-    const c = chat(); if (!c) return;
-    modal('Учасники групи', checks(c.members), 'Зберегти', async ov => {
-      const now = [...ov.querySelectorAll('input[type=checkbox]:checked')].map(i => i.value);
-      const all = others();
-      await api('chat_members', { chatId: c.id, add: now.filter(u => c.members.indexOf(u) < 0), remove: all.filter(u => now.indexOf(u) < 0) });
-      await loadList(); renderHead();
-    });
+  async function openChat(id) {
+    const c = chatById(id);
+    if (!c) return;
+    openId = id; down = 0;
+    const app = tabEl.querySelector(".ch-app");
+    app.classList.add("ch-in");
+    tabEl.querySelector("[data-conv-empty]").hidden = true;
+    tabEl.querySelector("[data-conv]").hidden = false;
+    renderList(); renderHead(); renderComp(); renderMsgs("bottom");
+    fit();
+    if (!msgs[id]) {
+      const v = version;
+      try {
+        const r = await call("open", { chat: id });
+        if (v !== version) return;
+        addMessages(id, r.messages);
+        more[id] = r.more;
+      } catch (e) {
+        if (v === version && openId === id) { failed = msgError(e); renderBanner(); msgs[id] = msgs[id] || []; }
+      }
+      if (openId === id) renderMsgs("bottom");
+    }
+    markRead();
+    // повторне відкриття: дані в пам’яті могли застаріти, тож просимо сервер оновити їх одразу
+    forceOnce = true;
+    schedule(200);
   }
 
-  // ====== КЛІКИ ======
-  async function onClick(e) {
-    const t = e.target.closest('[data-a],.ch-it,.ch-m');
+  function closeChat() {
+    openId = null;
+    const app = tabEl.querySelector(".ch-app");
+    app.classList.remove("ch-in");
+    tabEl.querySelector("[data-conv-empty]").hidden = false;
+    tabEl.querySelector("[data-conv]").hidden = true;
+    renderList();
+  }
+
+  // ---------- Надсилання ----------
+  const newRid = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+
+  function send() {
+    const c = chatById(openId);
+    const d = c && drafts[c.id];
+    if (!c || !d) return;
+    const text = d.text.trim();
+    if (!text && !d.photos.length) return;
+    const item = { rid: newRid(), pending: true, state: "sending", chat: c.id, from: me(), time: Date.now(), text,
+      photos: d.photos.slice(), reply: d.reply ? d.reply.id : 0,
+      quote: d.reply ? { from: d.reply.from, text: d.reply.text, photo: !d.reply.text } : null };
+    (pending[c.id] = pending[c.id] || []).push(item);
+    drafts[c.id] = { text: "", photos: [], reply: null };
+    renderComp(); renderMsgs("bottom");
+    transmit(item);
+    const t = tabEl.querySelector("[data-text]");
+    if (t) t.focus({ preventScroll: true });
+  }
+
+  function transmit(item) {
+    item.state = "sending";
+    const v = version;
+    chain = chain.then(async () => {
+      if (v !== version) return;
+      try {
+        const r = await call("send", { chat: item.chat, text: item.text, photos: item.photos, replyTo: item.reply, requestId: item.rid });
+        if (v !== version) return;
+        addMessages(item.chat, [r.message]);
+        pending[item.chat] = (pending[item.chat] || []).filter(p => p.rid !== item.rid);
+        const c = chatById(item.chat);
+        if (c) c.last = { id: r.message.id, from: r.message.from, time: r.message.time, text: r.message.text, photo: r.message.photos.length > 0, deleted: false };
+        if (openId === item.chat) { renderMsgs("bottom"); markRead(); }
+        renderList();
+        schedule(400);
+      } catch (e) {
+        if (v !== version) return;
+        item.state = "failed"; item.error = msgError(e);
+        if (openId === item.chat) { renderMsgs(); const el = tabEl.querySelector("[data-cerr]"); if (el) el.textContent = item.error; }
+      }
+    });
+  }
+
+  // Зменшуємо фото перед відправкою
+  function shrink(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL("image/jpeg", 0.75));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Не вдалося відкрити фото")); };
+      img.src = url;
+    });
+  }
+
+  async function addPhotos(input) {
+    const d = drafts[openId];
+    if (!d) return;
+    const files = Array.from(input.files || []);
+    input.value = "";
+    const id = openId;
+    for (const file of files) {
+      if (d.photos.length >= 4) break;
+      try { d.photos.push(await shrink(file)); } catch (e) { const el = tabEl.querySelector("[data-cerr]"); if (el) el.textContent = msgError(e); }
+    }
+    if (openId === id) { const text = tabEl.querySelector("[data-text]"); if (text) d.text = text.value; renderComp(); }
+  }
+
+  // ---------- Вікна ----------
+  function closeSheet() {
+    document.querySelectorAll(".ch-view").forEach(x => x.remove());
+    if (sheet) { sheet.remove(); sheet = null; document.body.style.overflow = ""; }
+  }
+
+  function showSheet(html) {
+    closeSheet();
+    sheet = document.createElement("div");
+    sheet.className = "ch-sheet-bg";
+    sheet.innerHTML = `<div class="ch-sheet" role="dialog">${html}<button type="button" class="ch-act" data-sheet="close">Закрити</button></div>`;
+    sheet.addEventListener("click", e => { if (e.target === sheet) closeSheet(); });
+    document.body.appendChild(sheet);
+    document.body.style.overflow = "hidden";
+    return sheet;
+  }
+
+  function enlarge(src) {
+    const view = document.createElement("div");
+    view.className = "ch-view";
+    view.innerHTML = `<img src="${esc(src)}" alt="Фото">`;
+    view.onclick = () => view.remove();
+    document.body.appendChild(view);
+  }
+
+  function messageSheet(key) {
+    let m;
+    if (String(key).startsWith("p:")) {
+      m = (pending[openId] || []).find(p => "p:" + p.rid === key);
+      if (!m) return;
+      const s = showSheet(`<h3>Повідомлення не надіслано</h3><div class="ch-sub" style="white-space:normal">${esc(m.error || "Спробуйте ще раз")}</div>
+        <button type="button" class="ch-act main" data-sheet="retry" data-rid="${esc(m.rid)}">Надіслати ще раз</button>
+        <button type="button" class="ch-act red" data-sheet="discard" data-rid="${esc(m.rid)}">Видалити</button>`);
+      return s;
+    }
+    m = (msgs[openId] || []).find(x => String(x.id) === String(key));
+    const c = chatById(openId);
+    if (!m || !c || m.deleted) return;
+    const canDelete = isMe(m.from) || (isManager() && ["general", "announce", "channel"].indexOf(c.type) !== -1);
+    showSheet(`<h3>${esc(short(m.from))} · ${esc(clock(m.time))}</h3>
+      ${c.canWrite ? `<button type="button" class="ch-act" data-sheet="reply" data-id="${m.id}">↩ Відповісти</button>` : ""}
+      ${m.text ? `<button type="button" class="ch-act" data-sheet="copy" data-id="${m.id}">📋 Копіювати текст</button>` : ""}
+      ${canDelete ? `<button type="button" class="ch-act red" data-sheet="delete" data-id="${m.id}">🗑 Видалити</button>` : ""}`);
+  }
+
+  async function ensurePeople() {
+    if (people) return people;
+    people = (await call("people")).people.filter(p => !isMe(p.name));
+    return people;
+  }
+
+  function peopleHtml(list, mode, selected) {
+    return list.map(p => mode === "check"
+      ? `<label class="ch-pp"><input type="checkbox" value="${esc(p.name)}" ${selected && selected.indexOf(p.name) !== -1 ? "checked" : ""}><span>${esc(short(p.name))} <em>${esc(p.role)}</em></span></label>`
+      : `<button type="button" class="ch-pp" data-pick="${esc(p.name)}"><span class="ch-ava sm" style="background:${colorOf(p.name)}">${esc(initials(p.name))}</span><span>${esc(short(p.name))} <em>${esc(p.role)}</em></span></button>`).join("");
+  }
+
+  function filterPeople(root) {
+    const q = (root.querySelector("[data-q]") || {}).value;
+    const text = String(q || "").trim().toLowerCase();
+    root.querySelectorAll(".ch-pp").forEach(x => { x.hidden = !!text && !x.textContent.toLowerCase().includes(text); });
+  }
+
+  async function newMenu() {
+    showSheet(`<h3>Новий чат</h3>
+      <button type="button" class="ch-act" data-sheet="direct">💬 Особисте повідомлення</button>
+      <button type="button" class="ch-act" data-sheet="group">👥 Нова група</button>
+      ${isManager() ? '<button type="button" class="ch-act" data-sheet="channel">📣 Новий канал</button>' : ""}`);
+  }
+
+  async function directSheet() {
+    const s = showSheet(`<h3>З ким поговорити?</h3><input type="text" placeholder="Пошук" data-q><div class="ch-ppl" data-people>Завантаження…</div>`);
+    try {
+      const list = await ensurePeople();
+      s.querySelector("[data-people]").innerHTML = peopleHtml(list, "pick");
+    } catch (e) { s.querySelector("[data-people]").innerHTML = `<div class="ch-err">${esc(msgError(e))}</div>`; }
+  }
+
+  async function groupSheet() {
+    const s = showSheet(`<h3>Нова група</h3>
+      <label class="ch-l">Назва групи</label><input type="text" maxlength="40" data-name placeholder="Наприклад: Ранкова зміна">
+      <label class="ch-l">Учасники</label><input type="text" placeholder="Пошук" data-q><div class="ch-ppl" data-people>Завантаження…</div>
+      <div class="ch-err" data-serr></div>
+      <button type="button" class="ch-act main" data-sheet="mkgroup">Створити групу</button>`);
+    try {
+      const list = await ensurePeople();
+      s.querySelector("[data-people]").innerHTML = peopleHtml(list, "check");
+    } catch (e) { s.querySelector("[data-people]").innerHTML = `<div class="ch-err">${esc(msgError(e))}</div>`; }
+  }
+
+  function channelSheet() {
+    showSheet(`<h3>Новий канал</h3>
+      <label class="ch-l">Назва каналу</label><input type="text" maxlength="40" data-name placeholder="Наприклад: Акції та ціни">
+      <label class="ch-l">Опис (необов’язково)</label><input type="text" maxlength="200" data-desc>
+      <div class="ch-err" data-serr></div>
+      <button type="button" class="ch-act main" data-sheet="mkchannel">Створити канал</button>`);
+  }
+
+  async function infoSheet() {
+    const c = chatById(openId);
+    if (!c || (c.type !== "group" && c.type !== "channel")) return;
+    if (c.type === "channel") {
+      showSheet(`<h3>${esc(c.name)}</h3><div class="ch-sub" style="white-space:normal">${esc(c.desc || "Канал: пише лише менеджер АЗС")}</div>
+        ${c.canManage ? '<button type="button" class="ch-act red" data-sheet="archive">Видалити канал</button>' : ""}`);
+      return;
+    }
+    const members = c.members.map(n => `<div class="ch-pp"><span class="ch-ava sm" style="background:${colorOf(n)}">${esc(initials(n))}</span>
+      <span>${esc(short(n))}${n === c.creator ? " <em>автор</em>" : ""}${isMe(n) ? " <em>ви</em>" : ""}</span>
+      ${c.canManage && n !== c.creator ? `<button type="button" class="ch-act red" style="width:auto;margin:0;padding:6px 12px;min-height:0" data-sheet="remove" data-who="${esc(n)}">Прибрати</button>` : ""}</div>`).join("");
+    showSheet(`<h3>${esc(c.name)}</h3>
+      ${c.canManage ? `<label class="ch-l">Назва</label><input type="text" maxlength="40" data-name value="${esc(c.name)}"><button type="button" class="ch-act" data-sheet="rename">Зберегти назву</button>` : ""}
+      <label class="ch-l">Учасники (${c.members.length})</label><div class="ch-ppl">${members}</div>
+      ${c.canManage ? '<button type="button" class="ch-act" data-sheet="addmore">+ Додати учасників</button>' : ""}
+      <div class="ch-err" data-serr></div>
+      ${c.canManage ? '<button type="button" class="ch-act red" data-sheet="archive">Видалити групу</button>'
+        : '<button type="button" class="ch-act red" data-sheet="leave">Вийти з групи</button>'}`);
+  }
+
+  async function addSheet() {
+    const c = chatById(openId);
+    const s = showSheet(`<h3>Додати до групи</h3><input type="text" placeholder="Пошук" data-q><div class="ch-ppl" data-people>Завантаження…</div>
+      <div class="ch-err" data-serr></div><button type="button" class="ch-act main" data-sheet="doadd">Додати</button>`);
+    try {
+      const list = (await ensurePeople()).filter(p => c.members.indexOf(p.name) === -1);
+      s.querySelector("[data-people]").innerHTML = list.length ? peopleHtml(list, "check") : '<div class="ch-empty">Усі вже в групі</div>';
+    } catch (e) { s.querySelector("[data-people]").innerHTML = `<div class="ch-err">${esc(msgError(e))}</div>`; }
+  }
+
+  // Виконує серверну дію з вікна й показує помилку в ньому
+  async function sheetCall(button, op, payload, done) {
+    const err = sheet && sheet.querySelector("[data-serr]");
+    if (err) err.textContent = "";
+    button.disabled = true;
+    const v = version;
+    try {
+      const r = await call(op, payload);
+      if (v !== version) return;
+      if (r.seq) seq = 0; // примусове оновлення списку
+      await done(r);
+    } catch (e) {
+      if (v !== version) return;
+      const el = sheet && sheet.querySelector("[data-serr]");
+      if (el) el.textContent = msgError(e);
+    } finally { button.disabled = false; }
+  }
+
+  async function refreshNow() { seq = 0; clearTimeout(timer); while (busy) await new Promise(r => setTimeout(r, 50)); await poll(); }
+
+  async function onSheet(button) {
+    const d = button.dataset;
+    const c = chatById(openId);
+    switch (d.sheet) {
+      case "close": closeSheet(); break;
+      case "direct": directSheet(); break;
+      case "group": groupSheet(); break;
+      case "channel": channelSheet(); break;
+      case "reply": {
+        const m = (msgs[openId] || []).find(x => String(x.id) === d.id);
+        if (m) { drafts[openId].reply = { id: m.id, from: m.from, text: m.text.slice(0, 90) }; closeSheet(); renderComp(); const t = tabEl.querySelector("[data-text]"); if (t) t.focus(); }
+        break;
+      }
+      case "copy": {
+        const m = (msgs[openId] || []).find(x => String(x.id) === d.id);
+        try { await navigator.clipboard.writeText(m.text); } catch (e) {}
+        closeSheet();
+        break;
+      }
+      case "delete":
+        if (!button.dataset.sure) { button.dataset.sure = "1"; button.textContent = "Точно видалити?"; break; }
+        sheetCall(button, "delete", { id: Number(d.id) }, async () => {
+          applyDeleted(openId, [Number(d.id)]); closeSheet(); renderMsgs(); refreshNow();
+        });
+        break;
+      case "retry": {
+        const m = (pending[openId] || []).find(p => p.rid === d.rid);
+        closeSheet();
+        if (m) { renderMsgs(); transmit(m); }
+        break;
+      }
+      case "discard":
+        pending[openId] = (pending[openId] || []).filter(p => p.rid !== d.rid);
+        closeSheet(); renderMsgs();
+        break;
+      case "mkgroup": {
+        const members = Array.from(sheet.querySelectorAll(".ch-ppl input:checked")).map(i => i.value);
+        sheetCall(button, "createGroup", { name: sheet.querySelector("[data-name]").value, members }, async r => {
+          closeSheet(); await refreshNow(); openChat(r.chat.id);
+        });
+        break;
+      }
+      case "mkchannel":
+        sheetCall(button, "createChannel", { name: sheet.querySelector("[data-name]").value, desc: sheet.querySelector("[data-desc]").value }, async r => {
+          closeSheet(); await refreshNow(); openChat(r.chat.id);
+        });
+        break;
+      case "rename":
+        sheetCall(button, "editGroup", { chat: c.id, name: sheet.querySelector("[data-name]").value }, async () => { closeSheet(); await refreshNow(); });
+        break;
+      case "remove":
+        sheetCall(button, "editGroup", { chat: c.id, remove: [d.who] }, async () => { closeSheet(); await refreshNow(); infoSheet(); });
+        break;
+      case "addmore": addSheet(); break;
+      case "doadd": {
+        const add = Array.from(sheet.querySelectorAll(".ch-ppl input:checked")).map(i => i.value);
+        if (!add.length) { sheet.querySelector("[data-serr]").textContent = "Оберіть кого додати"; break; }
+        sheetCall(button, "editGroup", { chat: c.id, add }, async () => { closeSheet(); await refreshNow(); infoSheet(); });
+        break;
+      }
+      case "leave":
+      case "archive":
+        if (!button.dataset.sure) { button.dataset.sure = "1"; button.textContent = "Точно? Натисніть ще раз"; break; }
+        sheetCall(button, d.sheet, { chat: c.id }, async () => { closeSheet(); closeChat(); await refreshNow(); });
+        break;
+    }
+  }
+
+  // ---------- Події ----------
+  function onClick(e) {
+    if (audio === null) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (x) { audio = false; } }
+    const t = e.target.closest("button, label, [data-msg]");
     if (!t) return;
-    if (t.classList.contains('ch-it')) return openChat(t.dataset.id);
-    const a = t.dataset.a;
-    if (!a && t.classList.contains('ch-m')) {
-      if (e.target.closest('.ch-acts')) return;
-      S.sel = S.sel === t.dataset.k ? null : t.dataset.k; return renderMsgs(false);
-    }
-    const mEl = t.closest('.ch-m'), key = mEl && mEl.dataset.k;
-    const b = S.cur ? box() : null;
-    const find = () => items(b).find(x => x.key === key);
-    switch (a) {
-      case 'back': return closeChat();
-      case 'new': return menuNew();
-      case 'n-group': return newGroup();
-      case 'n-channel': return newChannel();
-      case 'n-direct': return newDirect();
-      case 'direct': try { const r = await api('chat_direct', { with: t.dataset.u }); closeModal(); await loadList(); openChat(r.id); } catch (x) { modalErr(x); } return;
-      case 'members': return editMembers();
-      case 'mclose': return closeModal();
-      case 'mok': { const ov = $('.ch-ov'); try { await ov._ok(ov); closeModal(); } catch (x) { modalErr(x); } return; }
-      case 'send': return send();
-      case 'attach': return $('.ch-cmp input[type=file]').click();
-      case 'cancel-reply': S.reply = null; return renderDock();
-      case 'cancel-photo': S.photo = null; return renderDock();
-      case 'zoom': { const ov = $('.ch-ov'); ov.innerHTML = `<img src="${esc(t.src)}">`; ov.classList.add('on', 'ch-lb'); ov._ok = null; return; }
-      case 'reply': { const m = find(); if (m) { S.reply = { id: m.id, a: m.author, t: (m.text || '📷 Фото').slice(0, 80) }; S.sel = null; renderDock(); renderMsgs(false); $('.ch-cmp textarea').focus(); } return; }
-      case 'del': { const m = find(); if (!m || !confirm('Видалити повідомлення?')) return;
-        try { await api('chat_delete', { id: m.id }); m.del = true; S.sel = null; poll(); b.msgs.forEach(x => { if (x.id === m.id) { x.del = true; x.text = ''; x.img = ''; } }); renderMsgs(false); } catch (x) { alert(x.message); } return; }
-      case 'retry': { const m = b.pend.find(x => x.cid === key); if (m) { S.sel = null; renderMsgs(false); doSend(m, S.cur); } return; }
-      case 'drop': b.pend = b.pend.filter(x => x.cid !== key); S.sel = null; return renderMsgs(false);
-    }
-    if (e.target === $('.ch-ov')) closeModal();
+    const d = t.dataset;
+    if (d.chat) openChat(d.chat);
+    else if (d.act === "back") closeChat();
+    else if (d.act === "info") infoSheet();
+    else if (d.act === "new") newMenu();
+    else if (d.act === "sound") { sound = !sound; try { localStorage.setItem("awogi_chat_sound", sound ? "1" : "0"); } catch (x) {} t.textContent = sound ? "🔔" : "🔕"; }
+    else if (d.act === "send") send();
+    else if (d.act === "unreply") { drafts[openId].reply = null; renderComp(); }
+    else if (d.act === "down") { const b = tabEl.querySelector("[data-msgs]"); b.scrollTop = b.scrollHeight; down = 0; renderDown(); }
+    else if (d.rm !== undefined) { const dr = drafts[openId]; dr.text = tabEl.querySelector("[data-text]").value; dr.photos.splice(Number(d.rm), 1); renderComp(); }
+    else if (d.viewSrc) enlarge(d.viewSrc);
+    else if (d.msgPhoto) { if (t.dataset.src) enlarge(t.dataset.src); }
+    else if (d.msg) messageSheet(d.msg);
   }
-  function modalErr(x) { const el = $('.ch-err'); if (el) el.textContent = x.message || 'Помилка'; }
 
-  // ====== ПУБЛІЧНЕ API ======
-  window.Chat = {
-    init: function (container) {
-      if (S.root) return;
-      if (!document.getElementById('ch-css')) { const st = document.createElement('style'); st.id = 'ch-css'; st.textContent = CSS; document.head.appendChild(st); }
-      container.innerHTML = `<div class="ch-root"><div class="ch-list"><div class="ch-h"><b>Чати</b><button class="ch-ic" data-a="new" title="Новий чат">＋</button></div>
-<div class="ch-list-items"></div></div><div class="ch-pane"><div class="ch-empty">Оберіть чат</div></div><div class="ch-ov"></div></div>`;
-      S.root = container.firstElementChild;
-      S.root.classList.toggle('ch-dark', isDark());
-      S.root.addEventListener('click', e => { if (e.target.classList.contains('ch-ov')) return closeModal(); onClick(e); });
-      loadList(); schedule();
+  function onInput(e) {
+    if (e.target.matches("[data-text]")) { drafts[openId].text = e.target.value; grow(e.target); }
+  }
+
+  function onKey(e) {
+    if (e.target.matches("[data-text]") && e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer:fine)").matches) {
+      e.preventDefault(); send();
+    }
+  }
+
+  function onChange(e) { if (e.target.matches("[data-file]")) addPhotos(e.target); }
+
+  const onSheetEvent = e => {
+    const b = e.target.closest("button");
+    if (b && b.dataset.sheet) onSheet(b);
+    else if (b && b.dataset.pick) {
+      sheetCall(b, "createDirect", { with: b.dataset.pick }, async r => { closeSheet(); await refreshNow(); openChat(r.chat.id); });
+    }
+  };
+  document.addEventListener("click", e => { if (sheet && sheet.contains(e.target)) onSheetEvent(e); });
+  document.addEventListener("input", e => { if (sheet && sheet.contains(e.target) && e.target.matches("[data-q]")) filterPeople(sheet); });
+
+  // Висота чату = екран мінус усе над ним (з урахуванням клавіатури на iOS)
+  function fit() {
+    const app = tabEl && tabEl.querySelector(".ch-app");
+    if (!app || !visible()) return;
+    const viewH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const hdr = document.querySelector("header");
+    const top = Math.max(app.getBoundingClientRect().top, hdr ? hdr.getBoundingClientRect().bottom : 0);
+    app.style.height = Math.max(360, Math.round(viewH - top - 10)) + "px";
+    app.classList.toggle("ch-wide", app.parentElement.clientWidth >= 680);
+  }
+
+  function build(el) {
+    el.innerHTML = `<div class="ch-app">
+      <aside class="ch-list">
+        <div class="ch-top"><h2>Чат</h2><button type="button" class="ch-ib plain" data-act="sound" aria-label="Звук">${sound ? "🔔" : "🔕"}</button><button type="button" class="ch-ib" data-act="new" aria-label="Новий чат">＋</button></div>
+        <div class="ch-banner ch-err" data-banner hidden style="padding:6px 14px"></div>
+        <div class="ch-rows" data-list></div>
+      </aside>
+      <section class="ch-conv">
+        <div class="ch-empty" data-conv-empty style="margin:auto">Оберіть чат ліворуч</div>
+        <div class="ch-convin" data-conv hidden>
+          <div class="ch-top" data-head></div>
+          <div class="ch-wrap"><div class="ch-msgs" data-msgs></div><button type="button" class="ch-down" data-act="down" data-down hidden>↓</button></div>
+          <div class="ch-comp" data-comp></div>
+        </div>
+      </section>
+    </div>`;
+    el.onclick = onClick; el.oninput = onInput; el.onkeydown = onKey; el.onchange = onChange;
+    const msgsEl = el.querySelector("[data-msgs]");
+    msgsEl.addEventListener("scroll", () => { renderDown(); if (msgsEl.scrollTop < 70) loadMore(); if (msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 40) markRead(); });
+  }
+
+  window.addEventListener("resize", () => fit());
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", () => fit());
+  document.addEventListener("visibilitychange", () => { if (started && !document.hidden) { clearTimeout(timer); poll(); } });
+
+  return {
+    // Після входу: рахуємо непрочитані для кнопки вкладки
+    start() { started = true; schedule(50); },
+    mount(el) {
+      started = true;
+      if (tabEl !== el || !el.querySelector(".ch-app")) { tabEl = el; build(el); }
+      fit(); renderList(); renderBanner();
+      if (openId) { const c = chatById(openId); if (c) { el.querySelector(".ch-app").classList.add("ch-in"); el.querySelector("[data-conv-empty]").hidden = true; el.querySelector("[data-conv]").hidden = false; renderHead(); renderComp(); renderMsgs("bottom"); markRead(); } }
+      clearTimeout(timer); poll();
+      setTimeout(fit, 150);
     },
-    show: function () { S.shown = true; if (S.root) { S.root.classList.toggle('ch-dark', isDark()); loadList(); schedule(); if (S.cur) poll(); } },
-    hide: function () { S.shown = false; schedule(); }
+    reset() {
+      version++;
+      clearTimeout(timer);
+      closeSheet();
+      started = false; busy = false; chats = []; seq = 0; openId = null; msgs = {}; more = {}; pending = {}; drafts = {};
+      people = null; reads = {}; readSent = {}; failed = ""; loaded = false; down = 0; chain = Promise.resolve();
+      Object.keys(photoCache).forEach(k => delete photoCache[k]);
+      Object.keys(photoBusy).forEach(k => delete photoBusy[k]);
+      if (tabEl) tabEl.innerHTML = "";
+      tabEl = null;
+      const button = document.querySelector('#tabs [data-k="chat"]');
+      if (button) button.textContent = "Чат";
+    }
   };
 })();
