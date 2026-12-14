@@ -160,7 +160,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="team.js?v=3"></script>
 <script src="fact.js?v=2"></script>
 <script src="factview.js"></script>
-<script src="chat.js?v=1"></script>
+<script src="chat.js?v=2"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -185,7 +185,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubFact.reset(); HubFactView.reset(); show("login"); }
+function authLost(){ setToken(null); HubChat.reset(); HubPrint.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubFact.reset(); HubFactView.reset(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -198,8 +198,7 @@ function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidde
 function openTab(id) {
   document.querySelectorAll("[id^=tab-]").forEach(el => el.classList.toggle("hidden", el.id !== "tab-" + id));
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === id));
-  if (id === "chat") { if (window.Chat) Chat.show(); }
-  else if (window.Chat) Chat.hide();
+  if (id === "chat") HubChat.mount($("#tab-chat"));
   if (id === "print") HubPrint.mount($("#print-root"));
   if (id === "users") HubUsers.mount($("#users-root"));
   if (id === "st") HubST.mount($("#st-root"));
@@ -255,7 +254,7 @@ async function enter() {
   $("#sName").textContent = $("#uName").textContent;
   $("#sRole").textContent = $("#uRole").textContent;
   buildTabs();
-  if (window.Chat) Chat.init($("#tab-chat"));
+  HubChat.start();
   show("app");
   openTab("home");
   renderHome(await api("home"), me);
