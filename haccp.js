@@ -1,6 +1,6 @@
 ```javascript
 /* haccp.js — «Перевірка» → HACCP. Залежить від глобальних api(), esc() з index.html */
-const HubHaccp = (function () {
+window.HubHaccp = (function () {
   "use strict";
   const DRAFT_KEY = "awogi_haccp_draft";
   const PAGE = 10;
