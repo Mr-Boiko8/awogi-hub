@@ -35,6 +35,8 @@ header{position:sticky;top:0;z-index:5;background:var(--card);box-shadow:var(--s
 .top{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
 .brand{font-size:22px;font-weight:800;letter-spacing:-.5px}
 .brand span{color:var(--brand)}
+button.brand{border:0;background:none;color:var(--ink);padding:0;font-family:inherit;line-height:inherit;text-align:left;-webkit-tap-highlight-color:transparent}
+button.brand:active{opacity:.55}
 .who{display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap}
 .who b{font-size:15px}
 .pill{border:1px solid var(--line);border-radius:99px;padding:3px 10px;color:var(--mute);font-size:13px}
@@ -155,7 +157,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <section id="app" class="hidden">
   <header>
     <div class="top">
-      <div class="brand">Awogi <span>HUB</span></div>
+      <button type="button" class="brand" id="brandBtn" aria-label="Оновити сторінку">Awogi <span>HUB</span></button>
       <div class="who">
         <span class="ver" id="appVer"></span>
         <span class="pill" id="printerPill">Принтер: не підключено</span>
@@ -399,6 +401,8 @@ async function doLogin() {
   btn.disabled = false; btn.textContent = "Увійти";
 }
 
+// Дотик по «Awogi HUB» = свіжа версія застосунку (вхід зберігається)
+$("#brandBtn").onclick = () => { location.href = location.pathname + "?r=" + Date.now(); };
 $("#loginBtn").onclick = doLogin;
 $("#pw").onkeydown = e => { if (e.key === "Enter") doLogin(); };
 $("#logoutBtn").onclick = async () => { try { await api("logout"); } catch (e) {} authLost(); };
