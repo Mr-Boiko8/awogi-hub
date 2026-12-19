@@ -1,14 +1,8 @@
-```javascript
 /* haccp.js — «Перевірка» → HACCP. Залежить від глобальних api(), esc() з index.html */
-window.HubHaccp = (function () {
+const HubHaccp = (function () {
   "use strict";
   const DRAFT_KEY = "awogi_haccp_draft";
   const PAGE = 10;
-  const MAX_PHOTOS = 10;
-  const MAX_PHOTOS_PER_ITEM = 3;
-  const MAX_PHOTO_DATA_CHARS = 280000;
-
-  let detailPhotos = [];
 
   let host = null, box = null, st = null;
   let view = "list", openId = null, onlyBad = false, notice = "";
@@ -55,15 +49,6 @@ window.HubHaccp = (function () {
 .hx-banner{padding:12px 14px;border-radius:14px;margin:12px 0;border:1px solid var(--line);background:var(--card)}
 .hx-banner.warn{border-color:var(--warn);color:var(--warn)}.hx-banner.ok{border-color:var(--ok);color:var(--ok)}
 .hx-day{padding:10px 12px;font-size:16px;width:auto}
-.hx-photo-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;margin-left:7px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--brand);font-size:16px;cursor:pointer;vertical-align:middle}
-.hx-photo-count{font-size:12px;color:var(--mute);margin-left:4px}
-.hx-photos,.hx-detail-photos{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
-.hx-photo{position:relative;width:66px;height:66px;border-radius:9px;overflow:hidden;border:1px solid var(--line)}
-.hx-photo img{width:100%;height:100%;object-fit:cover;display:block}
-.hx-photo-del{position:absolute;top:2px;right:2px;width:21px;height:21px;border:0;border-radius:50%;background:#b91c1c;color:#fff;font-size:15px;line-height:20px;padding:0}
-.hx-detail-photos a{display:block;width:88px;height:88px}
-.hx-detail-photos img{width:100%;height:100%;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
-.hx-photo-input{display:none}
 `;
     document.head.appendChild(s);
   }
@@ -96,17 +81,14 @@ window.HubHaccp = (function () {
   function readDraft() {
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT_KEY));
-      if (d && Array.isArray(d.scores) && d.scores.length === st.items.length && Array.isArray(d.comments)) {
-        if (!Array.isArray(d.photos)) d.photos = [];
-        return d;
-      }
+      if (d && Array.isArray(d.scores) && d.scores.length === st.items.length && Array.isArray(d.comments)) return d;
     } catch (e) {}
     return null;
   }
   function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (e) {} }
   function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} draft = null; }
   function newDraft() {
-    draft = { rid: uid(), day: st.today, scores: st.items.map(() => null), comments: st.items.map(() => ""), photos: [] };
+    draft = { rid: uid(), day: st.today, scores: st.items.map(() => null), comments: st.items.map(() => "") };
     saveDraft();
   }
   const doneCount = () => draft.scores.filter(v => v !== null).length;
@@ -138,7 +120,7 @@ window.HubHaccp = (function () {
     }
   }
 
-  function reset() { host = null; box = null; st = null; draft = null; detailPhotos = []; view = "list"; openId = null; notice = ""; openC.clear(); }
+  function reset() { host = null; box = null; st = null; draft = null; view = "list"; openId = null; notice = ""; openC.clear(); }
 
   function render() {
     if (!box || !st) return;
@@ -199,11 +181,9 @@ window.HubHaccp = (function () {
       if (onlyBad && !isBad && !it.c) return;
       shown++;
       const cfg = st.items[i];
-      const photos = detailPhotos.filter(p => p.itemIndex === i);
       h += `<div class="hx-row ${isBad ? "bad" : ""}"><div class="hx-rt"><div>${titleHtml(cfg)}</div>
         <b class="hx-sc ${isBad ? "bad" : "ok"}">${it.s} / ${it.m}</b></div>
-        ${it.c ? `<div class="hx-cmt">${esc(it.c)}</div>` : ""}
-        ${photos.length ? `<div class="hx-detail-photos">${photos.map(p => `<a href="${esc(p.data)}" target="_blank" rel="noopener"><img src="${esc(p.data)}" alt="Фото пункту ${i + 1}"></a>`).join("")}</div>` : ""}</div>`;
+        ${it.c ? `<div class="hx-cmt">${esc(it.c)}</div>` : ""}</div>`;
     });
     if (!shown) h += `<div class="mute" style="padding:12px 0">Зауважень немає</div>`;
     h += `</div>`;
@@ -231,7 +211,6 @@ window.HubHaccp = (function () {
       for (let i = page * PAGE; i < Math.min(n, (page + 1) * PAGE); i++) h += cardHtml(i);
       h += `<button class="btn" data-pg="${page + 1}">${page + 1 >= pages ? "До підсумку" : "Далі"}</button>`;
     }
-    h += `<input class="hx-photo-input" id="hx-photo-input" type="file" accept="image/*" multiple>`;
     box.innerHTML = h;
   }
 
@@ -239,7 +218,6 @@ window.HubHaccp = (function () {
     const it = st.items[i], s = draft.scores[i], c = draft.comments[i];
     const set = s !== null, bad = set && s < it.max;
     const showC = it.kind === "text" || bad || openC.has(i) || c !== "";
-    const photos = (draft.photos || []).filter(p => p.itemIndex === i);
     let ctl;
     if (it.max === 1) {
       ctl = `<div class="hx-seg"><button data-act="pick" data-v="0" class="${set && s === 0 ? "on" : ""}">0</button>
@@ -249,21 +227,14 @@ window.HubHaccp = (function () {
         <span class="hx-val">${set ? s : "—"} / ${it.max}</span>
         <button class="hx-max" data-act="max">макс</button></div>`;
     }
-    const photoHtml = photos.map(p => `<div class="hx-photo">
-      <img src="${esc(p.data)}" alt="Фото пункту ${it.n}">
-      <button class="hx-photo-del" data-act="remove-photo" data-photo="${esc(p.id)}" aria-label="Видалити фото">×</button>
-    </div>`).join("");
-    const photoLimit = photos.length >= MAX_PHOTOS_PER_ITEM || (draft.photos || []).length >= MAX_PHOTOS;
     return `<div class="hx-item ${set ? "set" : ""} ${bad ? "bad" : ""}" data-i="${i}">
-      <div>${titleHtml(it)}<button class="hx-photo-btn" data-act="photo" title="Додати фото" aria-label="Додати фото" ${photoLimit ? "disabled" : ""}>📷</button>
-      <span class="hx-photo-count">${photos.length ? photos.length + "/" + MAX_PHOTOS_PER_ITEM : ""}</span></div>
-      ${photoHtml ? `<div class="hx-photos">${photoHtml}</div>` : ""}
-      ${ctl}
+      ${titleHtml(it)}${ctl}
       <button class="hx-cmlink ${showC ? "hidden" : ""}" data-act="cm">＋ Коментар</button>
       <div class="hx-cm ${showC ? "" : "hidden"}">
         ${it.kind === "text" ? `<div class="hx-lbl">Відповідь</div>` : `<div class="hx-lbl">Опис проблеми (необов’язково)</div>`}
         <textarea class="hx-text" rows="2" maxlength="600">${esc(c)}</textarea></div></div>`;
   }
+
   function totals() {
     let s = 0, m = 0, bad = 0;
     st.items.forEach((it, i) => {
@@ -349,86 +320,9 @@ window.HubHaccp = (function () {
   }
 
   function onChange(e) {
-    if (e.target.id === "hx-photo-input") {
-      handlePhotoInput(e.target);
-      return;
-    }
     if (view === "form" && draft && e.target.id === "hx-day" && e.target.value) {
       draft.day = e.target.value;
       saveDraft();
-    }
-  }
-
-  function compressPhoto(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("Не вдалося прочитати фото"));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error("Не вдалося відкрити фото. Спробуйте JPEG або PNG."));
-        img.onload = () => {
-          const canvas = document.createElement("canvas");
-          const maxSide = 1100;
-          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return reject(new Error("Не вдалося обробити фото"));
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          let data = canvas.toDataURL("image/jpeg", 0.68);
-          if (data.length > MAX_PHOTO_DATA_CHARS) data = canvas.toDataURL("image/jpeg", 0.48);
-          if (data.length > MAX_PHOTO_DATA_CHARS) {
-            const smaller = document.createElement("canvas");
-            smaller.width = Math.max(1, Math.round(canvas.width * 0.75));
-            smaller.height = Math.max(1, Math.round(canvas.height * 0.75));
-            smaller.getContext("2d").drawImage(canvas, 0, 0, smaller.width, smaller.height);
-            data = smaller.toDataURL("image/jpeg", 0.45);
-          }
-          if (data.length > MAX_PHOTO_DATA_CHARS) return reject(new Error("Фото завелике після стиснення. Спробуйте менше фото."));
-          resolve(data);
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function handlePhotoInput(input) {
-    const i = Number(input.dataset.i);
-    const files = Array.from(input.files || []);
-    input.value = "";
-    if (!Number.isInteger(i) || i < 0 || !files.length || !draft) return;
-    const current = (draft.photos || []).filter(p => p.itemIndex === i).length;
-    const total = (draft.photos || []).length;
-    const allowed = Math.min(files.length, MAX_PHOTOS_PER_ITEM - current, MAX_PHOTOS - total);
-    if (allowed <= 0) {
-      alert(current >= MAX_PHOTOS_PER_ITEM ? "Для одного пункту можна додати не більше 3 фото." : "До перевірки можна додати не більше 10 фото.");
-      return;
-    }
-    try {
-      for (const file of files.slice(0, allowed)) {
-        if (!file.type || !file.type.startsWith("image/")) continue;
-        const data = await compressPhoto(file);
-        draft.photos.push({ id: uid(), itemIndex: i, name: file.name || "photo.jpg", mimeType: "image/jpeg", data: data });
-        saveDraft();
-      }
-      renderForm();
-    } catch (e) {
-      alert("Не вдалося додати фото: " + e.message);
-    }
-  }
-
-  async function loadDetailPhotos(id) {
-    try {
-      const r = await call("photos", { id: id });
-      if (openId !== id || view !== "detail") return;
-      detailPhotos = r.photos || [];
-      render();
-    } catch (e) {
-      if (openId === id && view === "detail") {
-        notice = "Не вдалося завантажити фотографії: " + e.message;
-        render();
-      }
     }
   }
 
@@ -436,34 +330,13 @@ window.HubHaccp = (function () {
     const t = e.target.closest("[data-act],[data-id],[data-pg]");
     if (!t || !box.contains(t)) return;
 
-    if (t.dataset.id) {
-      openId = t.dataset.id;
-      view = "detail";
-      onlyBad = false;
-      detailPhotos = [];
-      render();
-      loadDetailPhotos(openId);
-      return;
-    }
+    if (t.dataset.id) { openId = t.dataset.id; view = "detail"; onlyBad = false; render(); return; }
 
     if (t.dataset.pg !== undefined && !t.dataset.act) {
       page = Number(t.dataset.pg); render(); window.scrollTo(0, 0); return;
     }
 
     const act = t.dataset.act;
-    if (act === "photo") {
-      const i = itemIdx(t);
-      const input = box.querySelector("#hx-photo-input");
-      if (i >= 0 && input) { input.dataset.i = String(i); input.click(); }
-      return;
-    }
-    if (act === "remove-photo") {
-      const id = t.dataset.photo;
-      draft.photos = (draft.photos || []).filter(p => p.id !== id);
-      saveDraft();
-      renderForm();
-      return;
-    }
     if (act === "retry") { box.innerHTML = '<div class="empty">Завантаження…</div>'; load(); }
     else if (act === "back") { view = "list"; openId = null; notice = ""; render(); }
     else if (act === "filter") { onlyBad = t.dataset.v === "bad"; render(); }
@@ -486,16 +359,14 @@ window.HubHaccp = (function () {
     err.textContent = "";
     btn.disabled = true; btn.textContent = "Надсилаю…";
     try {
-      const r = await call("submit", { rid: draft.rid, day: draft.day, scores: draft.scores, comments: draft.comments, photos: draft.photos || [] });
+      const r = await call("submit", { rid: draft.rid, day: draft.day, scores: draft.scores, comments: draft.comments });
       clearDraft();
       st = await call("load");
       openId = r.audit.id;
-      detailPhotos = [];
-      notice = r.status && r.status.telegram && r.status.pdf && r.status.photos !== false
-        ? "✅ Перевірку збережено, звіт і фото надіслано в Telegram."
-        : "Перевірку збережено, але не все вдалося надіслати в Telegram" + (r.errors && r.errors.length ? ": " + r.errors.join("; ") : "") + ".";
+      notice = r.status && r.status.telegram && r.status.pdf
+        ? "✅ Перевірку збережено, звіт надіслано в Telegram."
+        : "Перевірку збережено, але звіт у Telegram не надіслано" + (r.errors && r.errors.length ? ": " + r.errors.join("; ") : "") + ".";
       view = "detail"; render();
-      loadDetailPhotos(openId);
     } catch (e) {
       err.textContent = e.message;
       btn.disabled = false; btn.textContent = "Надіслати перевірку";
@@ -507,7 +378,7 @@ window.HubHaccp = (function () {
     try {
       const r = await call("resend", { id: openId });
       st = await call("load");
-      notice = r.sent ? "✅ Звіт і фото надіслано в Telegram." : "Не вдалося надіслати все: " + (r.errors || []).join("; ");
+      notice = r.sent ? "✅ Звіт надіслано в Telegram." : "Не вдалося надіслати: " + (r.errors || []).join("; ");
     } catch (e) { notice = e.message; }
     render();
   }
