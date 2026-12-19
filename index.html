@@ -141,7 +141,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
     <div id="tab-print" class="hidden"><button type="button" class="out" style="margin-bottom:12px;min-height:46px" onclick="openTab('gh')">← ГХ</button><div id="print-root"></div></div>
     <div id="tab-gh" class="hidden"><div id="gh-root"></div></div>
     <div id="tab-st" class="hidden"><div id="st-root"></div></div>
-    <div id="tab-check" class="hidden"><div class="empty">Перевірка: розділ для оцінювань. Налаштуємо наступним кроком.</div></div>
+    <div id="tab-check" class="hidden"><div id="check-root"></div></div>
     <div id="tab-tasks" class="hidden"><div id="tasks-root"></div></div>
     <div id="tab-team" class="hidden"><div id="team-root"></div></div>
     <div id="tab-reports" class="hidden"><div id="reports-root"></div></div>
@@ -162,6 +162,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="fact.js?v=2"></script>
 <script src="factview.js"></script>
 <script src="chat.js?v=1"></script>
+<script src="klc.js?v=1"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -186,7 +187,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubFact.reset(); HubFactView.reset(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubFact.reset(); HubFactView.reset(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -208,6 +209,7 @@ function openTab(id) {
   if (id === "reports") HubReports.mount($("#reports-root"));
   if (id === "tasks") HubTasks.mount($("#tasks-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
+  if (id === "check") HubKlc.mount($("#check-root"));
   if (id === "home" && $("#home-team")) HubTeam.home($("#home-team"));
   if (id === "home") factHome();
   if (id === "home" && $("#home-tasks")) HubTasks.home($("#home-tasks"));
@@ -251,7 +253,8 @@ async function enter() {
   window.ME = me;
   $("#uName").textContent = me.name;
   $("#uRole").textContent = ({ "оператор": "Оператор", "адмін": "Адмін", "менеджер азс": "Менеджер АЗС" })[me.role] || me.role;
-  TABS = me.role === "менеджер азс" ? BASE_TABS.concat([["check","Перевірка"],["users","Працівники"]]) : BASE_TABS;
+  TABS = me.role === "менеджер азс" ? BASE_TABS.concat([["check","Перевірка"],["users","Працівники"]])
+       : me.role === "оператор" ? BASE_TABS.concat([["check","Перевірка"]]) : BASE_TABS;
   $("#sName").textContent = $("#uName").textContent;
   $("#sRole").textContent = $("#uRole").textContent;
   buildTabs();
