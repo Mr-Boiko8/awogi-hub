@@ -251,7 +251,7 @@ function mountCheck() {
   root.innerHTML = `<h1>Перевірка</h1>
     <div class="grid">
       <button class="btn chk-pick" data-c="klc">КЛС<small>Контрольний лист спостереження</small></button>
-      <button class="btn chk-pick" data-c="haccp">HACCP<small>Аудит із 51 пункту</small></button>
+      <button class="btn chk-pick" data-c="haccp">HACCP<small>Аудит</small></button>
     </div>`;
   root.onclick = e => { const b = e.target.closest("[data-c]"); if (b) openCheck(b.dataset.c); };
 }
