@@ -208,7 +208,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="factview.js"></script>
 <script src="chat.js?v=1"></script>
 <script src="klc.js?v=1"></script>
-<script src="haccp.js?v=1"></script>
+<script src="haccp.js?v=2"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -233,7 +233,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); window.HubHaccp.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -247,7 +247,7 @@ function show(id){ ["login","app"].forEach(x => $("#"+x).classList.toggle("hidde
 function mountCheck() {
   const root = $("#check-root");
   root.onclick = null;
-  if (window.ME && ME.role === "адмін") { HubHaccp.mount(root); return; }
+  if (window.ME && ME.role === "адмін") { window.HubHaccp.mount(root); return; }
   root.innerHTML = `<h1>Перевірка</h1>
     <div class="grid">
       <button class="btn chk-pick" data-c="klc">KLC<small>Контрольний лист спостереження</small></button>
@@ -260,7 +260,7 @@ function openCheck(kind) {
   root.onclick = null;
   root.innerHTML = `<button type="button" class="out" id="chkBack" style="margin-bottom:12px;min-height:46px">← Перевірка</button><div id="chk-sub"></div>`;
   $("#chkBack").onclick = mountCheck;
-  if (kind === "klc") HubKlc.mount($("#chk-sub")); else HubHaccp.mount($("#chk-sub"));
+  if (kind === "klc") HubKlc.mount($("#chk-sub")); else window.HubHaccp.mount($("#chk-sub"));
   window.scrollTo(0, 0);
 }
 
