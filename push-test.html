@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Awogi Push тест</title>
+<link rel="manifest" href="push-test.webmanifest">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Push тест">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:light;--bg:#f5f8fb;--card:#fff;--ink:#17212b;--mute:#617183;--line:#e2e9f0;--brand:#0d7f66;--brand-ink:#fff;--bad:#c0392b;--ok:#15803d;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151c25;--card:#1e2733;--ink:#e6edf4;--mute:#9aabbd;--line:#303d4c;--brand:#38c4a1;--brand-ink:#052a21;--bad:#ff8f80;--ok:#68d696;--warn:#f2b277}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px 48px}
+h1{font-size:24px;margin:8px 0 2px}
+h2{font-size:17px;margin:0 0 10px}
+.sub{color:var(--mute);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
+.row:first-of-type{border-top:0}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}.warn{color:var(--warn);font-weight:700}
+label{display:block;font-weight:600;margin:12px 0 4px;font-size:14px}
+input,textarea{width:100%;padding:12px;font:inherit;font-size:15px;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;min-height:64px;resize:vertical}
+button{font:inherit;cursor:pointer}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:700;background:var(--brand);color:var(--brand-ink);margin-top:12px}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.5}
+.note{font-size:14px;color:var(--mute);margin:8px 0 0}
+#log{white-space:pre-wrap;word-break:break-word;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:0}
+</style>
+</head>
+<body>
+<main>
+  <h1>Push-сповіщення: тест</h1>
+  <p class="sub">Перевіряємо, чи працюють сповіщення на цьому пристрої.</p>
+
+  <div class="card">
+    <h2>1. Що підтримує цей пристрій</h2>
+    <div id="diag"></div>
+    <p class="note" id="verdict"></p>
+  </div>
+
+  <div class="card">
+    <h2>2. Ключі VAPID (один раз)</h2>
+    <p class="note" style="margin-top:0">Ключі створюються на цьому пристрої й нікуди не надсилаються. Скопіюйте їх у змінні Worker, а потім збережіть десь у безпеці.</p>
+    <button class="btn alt" id="genBtn">Створити ключі</button>
+    <label for="pubOut">Публічний ключ → змінна VAPID_PUBLIC</label>
+    <textarea id="pubOut" readonly></textarea>
+    <label for="privOut">Приватний ключ → змінна VAPID_PRIVATE (Secret)</label>
+    <textarea id="privOut" readonly></textarea>
+  </div>
+
+  <div class="card">
+    <h2>3. Налаштування тесту</h2>
+    <label for="wurl">Адреса Worker</label>
+    <input id="wurl" inputmode="url" placeholder="https://awogi-push.xxxx.workers.dev">
+    <label for="wpub">Публічний ключ VAPID</label>
+    <input id="wpub" placeholder="вставте або створіть вище">
+    <label for="wsec">Пароль API_SECRET (не зберігається)</label>
+    <input id="wsec" type="password" autocomplete="off">
+  </div>
+
+  <div class="card">
+    <h2>4. Підписка й тест</h2>
+    <button class="btn" id="subBtn">Увімкнути сповіщення тут</button>
+    <button class="btn alt" id="testBtn" disabled>Надіслати тестове сповіщення</button>
+    <button class="btn alt" id="unsubBtn" disabled>Скасувати підписку (для повторного тесту)</button>
+  </div>
+
+  <div class="card"><h2>Журнал</h2><pre id="log">Поки порожньо.</pre></div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const logEl = $("#log");
+let logStarted = false;
+function log(msg) {
+  if (!logStarted) { logEl.textContent = ""; logStarted = true; }
+  logEl.textContent += new Date().toLocaleTimeString("uk-UA") + "  " + msg + "\n";
+}
+const b64u = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = s => { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+
+// ---- збережені значення (без пароля) ----
+try { $("#wurl").value = localStorage.getItem("pt_url") || ""; $("#wpub").value = localStorage.getItem("pt_pub") || ""; } catch (e) {}
+["wurl", "wpub"].forEach(id => $("#" + id).addEventListener("input", () => {
+  try { localStorage.setItem("pt_" + (id === "wurl" ? "url" : "pub"), $("#" + id).value.trim()); } catch (e) {}
+}));
+
+// ---- 1. діагностика ----
+const standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const hasSW = "serviceWorker" in navigator, hasPush = "PushManager" in window, hasNotif = "Notification" in window;
+function drawDiag() {
+  const yn = v => v ? '<span class="ok">так</span>' : '<span class="bad">ні</span>';
+  const perm = hasNotif ? Notification.permission : "—";
+  $("#diag").innerHTML =
+    `<div class="row"><span>Відкрито як застосунок з іконки</span>${standalone ? '<span class="ok">так</span>' : '<span class="warn">ні</span>'}</div>` +
+    `<div class="row"><span>Service worker</span>${yn(hasSW)}</div>` +
+    `<div class="row"><span>Push API</span>${yn(hasPush)}</div>` +
+    `<div class="row"><span>Сповіщення</span>${yn(hasNotif)}</div>` +
+    `<div class="row"><span>Дозвіл</span><b>${perm === "granted" ? "надано" : perm === "denied" ? "заборонено" : perm === "default" ? "ще не питали" : perm}</b></div>` +
+    `<div class="row"><span>Пристрій</span><span style="text-align:right;font-size:13px;color:var(--mute)">${(navigator.userAgent.match(/\(([^)]+)\)/) || [, ""])[1].slice(0, 60)}</span></div>`;
+  let v;
+  if (!hasSW || !hasPush || !hasNotif) v = isIOS && !standalone
+    ? "Тут сповіщення недоступні. На iPhone/iPad додайте сторінку на головний екран (Поділитися → На початковий екран) і відкрийте з іконки."
+    : "Цей браузер не підтримує push (немає " + [!hasSW && "service worker", !hasPush && "Push API", !hasNotif && "Notification"].filter(Boolean).join(", ") + ").";
+  else if (isIOS && !standalone) v = "Потрібно відкрити сторінку з іконки на головному екрані, інакше iOS не дасть підписатися.";
+  else v = "Усе потрібне є. Можна переходити до підписки.";
+  $("#verdict").textContent = v;
+}
+drawDiag();
+
+// ---- 2. генерація ключів VAPID ----
+$("#genBtn").onclick = async () => {
+  try {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const pub = b64u(await crypto.subtle.exportKey("raw", kp.publicKey));
+    const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+    $("#pubOut").value = pub; $("#privOut").value = jwk.d;
+    $("#wpub").value = pub;
+    try { localStorage.setItem("pt_pub", pub); } catch (e) {}
+    log("Ключі створено. Скопіюйте їх у Worker (Variables and Secrets).");
+  } catch (e) { log("Помилка створення ключів: " + e.message); }
+};
+
+// ---- 4. підписка ----
+let currentSub = null;
+function setButtons() {
+  $("#testBtn").disabled = !currentSub;
+  $("#unsubBtn").disabled = !currentSub;
+  $("#subBtn").textContent = currentSub ? "Сповіщення увімкнено ✓" : "Увімкнути сповіщення тут";
+}
+async function refreshSub() {
+  if (!hasSW) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    currentSub = reg ? await reg.pushManager.getSubscription() : null;
+  } catch (e) { currentSub = null; }
+  setButtons();
+}
+refreshSub();
+
+$("#subBtn").onclick = async () => {
+  const pub = $("#wpub").value.trim();
+  if (!pub) return log("Спершу потрібен публічний ключ VAPID (крок 2 або 3).");
+  try {
+    log("Реєструю service worker…");
+    const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    log("Прошу дозвіл на сповіщення…");
+    const perm = await Notification.requestPermission();
+    drawDiag();
+    if (perm !== "granted") return log("Дозвіл не надано (" + perm + ").");
+    log("Підписуюсь…");
+    currentSub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(pub) });
+    const host = new URL(currentSub.endpoint).host;
+    log("Готово ✓ Підписка створена, push-сервіс: " + host);
+    setButtons();
+  } catch (e) { log("Помилка підписки: " + e.name + ": " + e.message); }
+};
+
+$("#testBtn").onclick = async () => {
+  const url = $("#wurl").value.trim().replace(/\/+$/, ""), secret = $("#wsec").value;
+  if (!url || !secret) return log("Заповніть адресу Worker і пароль API_SECRET (крок 3).");
+  if (!currentSub) return log("Спершу увімкніть сповіщення.");
+  const j = currentSub.toJSON();
+  try {
+    log("Надсилаю запит у Worker…");
+    const r = await fetch(url + "/send", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + secret, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subs: [{ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }],
+        payload: { title: "Awogi HUB", body: "Тестове сповіщення працює ✅", url: "./push-test.html", tag: "test" }
+      })
+    });
+    const data = await r.json();
+    if (!r.ok) return log("Worker відповів " + r.status + ": " + (data.error || JSON.stringify(data)));
+    const x = data.results && data.results[0];
+    log("Відповідь push-сервісу: " + (x ? x.status + (x.ok ? " (прийнято)" : " " + (x.error || "")) : "порожньо"));
+    if (x && x.ok) log("Сповіщення має з'явитися за кілька секунд. Якщо застосунок відкритий, іноді воно не показується поверх нього: згорніть його.");
+    if (x && x.gone) log("Підписка недійсна: скасуйте її й підпишіться знову.");
+  } catch (e) { log("Не вдалося звернутися до Worker: " + e.message); }
+};
+
+$("#unsubBtn").onclick = async () => {
+  try { if (currentSub) await currentSub.unsubscribe(); currentSub = null; log("Підписку скасовано."); }
+  catch (e) { log("Помилка: " + e.message); }
+  setButtons();
+};
+</script>
+</body>
+</html>
