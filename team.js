@@ -52,6 +52,46 @@ const HubTeam = (() => {
   document.head.appendChild(style);
 
   const pad = n => String(n).padStart(2, "0");
+    // ---------- День народження ----------
+
+  function birthdayInfo(value) {
+    if (!value) return null;
+
+    const match = String(value).match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    if (!match) return null;
+
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = Number(match[3]);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    if (year < 1900 || year > today.getFullYear() ||
+        month < 1 || month > 12 ||
+        day < 1 || day > new Date(year, month, 0).getDate()) {
+      return null;
+    }
+
+    let age = today.getFullYear() - year;
+    const birthdayThisYear = new Date(today.getFullYear(), month - 1, day);
+
+    if (today < birthdayThisYear) age--;
+
+    let nextBirthday = new Date(today.getFullYear(), month - 1, day);
+    if (nextBirthday < today) {
+      nextBirthday = new Date(today.getFullYear() + 1, month - 1, day);
+    }
+
+    const daysLeft = Math.round((nextBirthday - today) / 86400000);
+
+    return {
+      date: value,
+      age: age,
+      daysLeft: daysLeft,
+      isToday: daysLeft === 0
+    };
+  }
   const dayOf = (p, d) => p.days.find(x => x.d === d);
   const works = s => !!s && (s.k === "shift" || s.k === "unknown");
   const weekIndex = d => (new Date(data.year, data.month - 1, d).getDay() + 6) % 7;
@@ -201,15 +241,26 @@ const HubTeam = (() => {
   }
 
   function personHtml(p) {
-    const next = [p.nextDate, p.nextHours].filter(Boolean).join(", ");
+       const next = [p.nextDate, p.nextHours].filter(Boolean).join(", ");
+    const birthday = birthdayInfo(p.birthDate);
+
+    const birthdayText = birthday
+      ? birthday.date + " · " + birthday.age + " років" +
+        (birthday.isToday
+          ? " 🎉 Сьогодні день народження!"
+          : " · " + (birthday.daysLeft === 0
+              ? "сьогодні"
+              : "через " + birthday.daysLeft + " дн."))
+      : "";
+
     const rows = [
       ["Посада", p.position],
       ["Статус", p.status],
+      ["Дата народження", birthdayText],
       ["Сьогодні", data.today ? describe(dayOf(p, data.today)) : ""],
       ["Наступна зміна", next],
       ["Годин за місяць", p.monthHours]
     ].filter(r => r[1]).map(r => `<div class="tm-row"><span class="mute">${r[0]}</span><b>${esc(r[1])}</b></div>`).join("");
-
     const short = { vacation: "відп.", sick: "лік.", off: "вих.", unknown: "?" };
     const grid = calendar(d => {
       const s = dayOf(p, d);
