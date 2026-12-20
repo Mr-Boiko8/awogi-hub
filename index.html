@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1e2733" media="(prefers-color-scheme: dark)">
 <title>Awogi HUB</title>
+<script src="theme.js?v=1"></script>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,7 +14,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{color-scheme:light;--bg:#f5f8fb;--card:#fff;--ink:#17212b;--mute:#617183;--line:#e2e9f0;--brand:#0d7f66;--brand-ink:#fff;--warn:#b45309;--bad:#c0392b;--ok:#15803d;--tint:#e3f5ee;--shadow:0 4px 18px rgba(30,55,90,.07)}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151c25;--card:#1e2733;--ink:#e6edf4;--mute:#9aabbd;--line:#303d4c;--brand:#38c4a1;--brand-ink:#052a21;--warn:#f2b277;--bad:#ff8f80;--ok:#68d696;--tint:#1d3b36;--shadow:0 4px 18px rgba(0,0,0,.28)}}
+:root[data-theme=light]{color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#151c25;--card:#1e2733;--ink:#e6edf4;--mute:#9aabbd;--line:#303d4c;--brand:#38c4a1;--brand-ink:#052a21;--warn:#f2b277;--bad:#ff8f80;--ok:#68d696;--tint:#1d3b36;--shadow:0 4px 18px rgba(0,0,0,.28)}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#151c25;--card:#1e2733;--ink:#e6edf4;--mute:#9aabbd;--line:#303d4c;--brand:#38c4a1;--brand-ink:#052a21;--warn:#f2b277;--bad:#ff8f80;--ok:#68d696;--tint:#1d3b36;--shadow:0 4px 18px rgba(0,0,0,.28)}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{font:inherit;cursor:pointer}
@@ -178,6 +181,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
         <div class="mute" id="sRole"></div>
         <button class="btn" id="settingsLogout">Вийти</button>
       </div>
+      <div id="theme-root"></div>
     </div>
     <div id="tab-print" class="hidden"><button type="button" class="out" style="margin-bottom:12px;min-height:46px" onclick="openTab('gh')">← ГХ</button><div id="print-root"></div></div>
     <div id="tab-gh" class="hidden"><div id="gh-root"></div></div>
@@ -286,6 +290,7 @@ function openTab(id, hl) {
   if (id === "tasks") HubTasks.mount($("#tasks-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
   if (id === "check") mountCheck();
+  if (id === "settings") HubTheme.mount($("#theme-root"));
   if (id === "home" && isMgr() && $("#home-mgr")) HubMHome.mount($("#home-mgr"));
   // план/факт, «Хто на зміні», завдання: менеджеру — у вкладці «Зміна», іншим — на головній
   if ((id === "home" && !isMgr()) || id === "shift") {
@@ -322,7 +327,7 @@ function openMore() { $("#moreSheet").classList.remove("hidden"); }
 function closeMore() { const s = $("#moreSheet"); if (s) s.classList.add("hidden"); }
 
 function buildTabs() {
-  const all = PHONE ? TABS.concat([["settings","Налаштування"]]) : TABS;
+  const all = TABS.concat([["settings","Налаштування"]]);
 
   if (PHONE) {
     // Телефон: знизу 4 головні розділи + «Ще» з рештою
