@@ -36,13 +36,13 @@ const HubMHome = (() => {
   const initials = name => String(name || "").split(/\s+/).slice(0, 2).map(w => w.charAt(0)).join("");
 
   function klcText() {
-    if (klc === undefined) return "Завантаження…";
+    if (klc === undefined) return '<span class="sk"></span><span class="sk s"></span>';
     if (!klc) return "Перевірок ще не було";
     return `Остання: <i>${esc(dayText(klc.day))}</i><br>${esc(short(klc.operator))}<br><i>${klc.avg} / 28</i> ${stars(Math.round(klc.avg / 28 * 5))}`;
   }
 
   function haccpText() {
-    if (haccp === undefined) return "Завантаження…";
+    if (haccp === undefined) return '<span class="sk"></span><span class="sk s"></span>';
     if (!haccp) return "Перевірок ще не було";
     const color = haccp.percent >= haccp.good ? "var(--ok)" : haccp.percent >= haccp.warn ? "var(--warn)" : "var(--bad)";
     return `Остання: <i>${esc(dayText(haccp.day))}</i><br>${esc(short(haccp.by))}<br><i style="color:${color}">${String(haccp.percent).replace(".", ",")}%</i>`;
@@ -56,7 +56,7 @@ const HubMHome = (() => {
 
   function nowHtml() {
     let body;
-    if (shift === undefined) body = '<div class="mute">Завантаження…</div>';
+    if (shift === undefined) body = '<span class="sk"></span><span class="sk s"></span>';
     else if (shift === null) body = '<div class="mute">Не вдалося завантажити графік.</div>';
     else if (!shift.length) body = '<div class="mute">Зараз на зміні нікого немає.</div>';
     else body = `<div class="mh-row">${shift.map(p => `<button type="button" class="mh-p" data-go="shift">${avatar(p)}
