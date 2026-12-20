@@ -3,6 +3,7 @@ const HubRemind = (function () {
   "use strict";
 
   let el = null, box = null, data = null;
+  let homeEl = null, homeList = null, homeToday = "";
   let view = "list", form = null, msg = "", confirmDel = null, busy = false;
 
   const REPEAT = [["once", "Один раз"], ["daily", "Щодня"], ["weekdays", "По буднях (пн–пт)"], ["weekly", "Щотижня"], ["monthly", "Щомісяця"]];
@@ -37,6 +38,15 @@ const HubRemind = (function () {
 .rm-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .rm-chips button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:9px 14px;font-weight:600;font-size:14px}
 .rm-chips button:active{background:var(--tint)}
+.rmt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:16px}
+.rmt{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;min-width:0;text-align:left;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink);box-shadow:var(--shadow);-webkit-tap-highlight-color:transparent}
+.rmt:active{background:var(--bg)}
+.rmt-ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:var(--tint);color:var(--brand)}
+.rmt-ic svg{display:block}
+.rmt-when{font-size:18px;line-height:1.2}
+.rmt.soon .rmt-when{color:var(--brand)}
+.rmt-text{font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.rmt small{color:var(--mute);font-size:13px;line-height:1.35}
 `;
     document.head.appendChild(s);
   }
@@ -71,6 +81,51 @@ const HubRemind = (function () {
     return r;
   }
 
+
+  // ---------- плитки на головній (менеджер): 1–2 найближчі нагадування ----------
+  const BELL = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
+
+  // «Через 25 хв» для близьких, інакше «Сьогодні · 15:00» / «Завтра · 08:00» / «23.12 · 09:00»
+  function homeWhen(r) {
+    const diff = r.nextMs - Date.now();
+    if (diff <= 0) return { text: "Зараз", soon: true };
+    if (diff < 3600000) return { text: "Через " + Math.max(1, Math.round(diff / 60000)) + " хв", soon: true };
+    const day = r.nextDate === homeToday ? "Сьогодні" : r.nextDate === addDay(homeToday, 1) ? "Завтра" : dm(r.nextDate);
+    return { text: day + " · " + r.time, soon: false };
+  }
+
+  function paintHome() {
+    if (!homeEl || homeList === null) return;
+    let h = '<div class="rmt-grid">';
+    if (!homeList.length) {
+      h += `<button type="button" class="rmt"><span class="rmt-ic">${BELL}</span><b class="rmt-when">Нагадування</b>
+        <small>Немає запланованих. Торкніться, щоб створити.</small></button>`;
+    } else {
+      homeList.forEach(r => {
+        const w = homeWhen(r);
+        const sub = [REPEAT_LABEL[r.repeat], r.label !== "Мені" ? "Кому: " + r.label : ""].filter(Boolean).join(" · ");
+        h += `<button type="button" class="rmt ${w.soon ? "soon" : ""}"><span class="rmt-ic">${BELL}</span>
+          <b class="rmt-when">${esc(w.text)}</b><span class="rmt-text">${esc(r.text)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</button>`;
+      });
+    }
+    homeEl.innerHTML = h + "</div>";
+  }
+
+  async function home(root) {
+    homeEl = root;
+    if (!root) return;
+    ensureCss();
+    root.onclick = () => openTab("remind");
+    paintHome(); // одразу з попередніх даних, щоб не мигало
+    try {
+      const d = await call("list");
+      if (homeEl !== root) return;
+      homeToday = d.today;
+      homeList = d.reminders.filter(r => r.status === "active").slice(0, 2);
+      paintHome();
+    } catch (e) { /* лишаємо попередній стан */ }
+  }
+
   // ---------- життєвий цикл ----------
   function mount(root) {
     el = root;
@@ -86,7 +141,7 @@ const HubRemind = (function () {
     load();
   }
 
-  function reset() { el = null; box = null; data = null; form = null; view = "list"; msg = ""; confirmDel = null; busy = false; }
+  function reset() { homeEl = null; homeList = null; el = null; box = null; data = null; form = null; view = "list"; msg = ""; confirmDel = null; busy = false; }
 
   async function load() {
     try { data = await call("list"); if (box) render(); }
@@ -250,5 +305,5 @@ const HubRemind = (function () {
     }
   }
 
-  return { mount: mount, reset: reset };
+  return { mount: mount, home: home, reset: reset };
 })();
