@@ -30,6 +30,28 @@ const HubTheme = (() => {
     .btn,.out,.printbtn,.mh-tile,.kl-card,.kl-tile,.kl-btn,.tk-btn,.tk-item,.person,.hx-audit,nav button,.bnav button .ic,.sheet-grid button{transition:transform .12s ease,background-color .2s ease,box-shadow .2s ease}
     .btn:active,.out:active,.printbtn:active,.mh-tile:active,.kl-card:active,.kl-tile:active,.kl-btn:active,.tk-btn:active,.tk-item:active,.person:active,.hx-audit:active{transform:scale(.975)}
     .card{transition:box-shadow .2s ease}
+    /* каскадна поява карток при відкритті вкладки (клас вішається на ~0,8 с) */
+    .fx-in .card,.fx-in .mh-tile,.fx-in .kl-card,.fx-in .hx-audit,.fx-in .person,.fx-in .tk-item,.fx-in .sheet-grid button{animation:th-rise .45s cubic-bezier(.2,.8,.2,1) both}
+    .fx-in :is(.card,.mh-tile,.kl-card,.hx-audit,.person,.tk-item):nth-child(2){animation-delay:.05s}
+    .fx-in :is(.card,.mh-tile,.kl-card,.hx-audit,.person,.tk-item):nth-child(3){animation-delay:.1s}
+    .fx-in :is(.card,.mh-tile,.kl-card,.hx-audit,.person,.tk-item):nth-child(4){animation-delay:.15s}
+    .fx-in :is(.card,.mh-tile,.kl-card,.hx-audit,.person,.tk-item):nth-child(n+5){animation-delay:.2s}
+    /* іконка нижнього меню «підстрибує» при виборі */
+    .bnav button.on .ic svg,.sheet-grid button.on .ic svg{animation:th-pop .4s cubic-bezier(.3,1.5,.5,1)}
+    @keyframes th-pop{0%{transform:scale(.7)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+    /* повідомлення, діалоги, шторки */
+    .kl-msg,.hx-banner,.tk-msg{animation:th-drop .3s cubic-bezier(.2,.8,.2,1) both}
+    @keyframes th-drop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+    .tm-overlay,.kl-overlay,.tk-overlay,.sheet-bg{animation:th-fade .2s ease both}
+    .tm-sheet,.kl-dialog{animation:th-rise .3s cubic-bezier(.2,.8,.2,1) both}
+    /* смуги прогресу рухаються плавно */
+    .bar i,#hx-bar{transition:width .5s cubic-bezier(.2,.8,.2,1)}
+    /* скляна шапка */
+    @supports (backdrop-filter:blur(1px)){header{background:color-mix(in srgb,var(--card) 82%,transparent)!important;-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3)}}
+    /* заглушки замість «Завантаження…» */
+    .sk{display:block;height:13px;border-radius:7px;margin:6px 0;background:linear-gradient(90deg,var(--line) 25%,var(--tint) 50%,var(--line) 75%) 0 0/300% 100%;animation:th-sk 1.3s linear infinite}
+    .sk.s{width:55%}
+    @keyframes th-sk{to{background-position:-300% 0}}
     /* налаштування теми */
     .th-card{margin-top:14px}
     .th-card h2{margin:0 0 12px}
@@ -61,7 +83,7 @@ const HubTheme = (() => {
       animation:th-twinkle 2.4s ease-in-out infinite alternate}
     @keyframes th-twinkle{from{opacity:.55;filter:saturate(.8)}to{opacity:1;filter:saturate(1.3) drop-shadow(0 0 3px rgba(255,220,120,.7))}}
     #th-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
-    @media (prefers-reduced-motion:reduce){main>div:not(.hidden),#login:not(.hidden) .login-box{animation:none}html[data-ny] header::after{animation:none}}
+    @media (prefers-reduced-motion:reduce){main>div:not(.hidden),#login:not(.hidden) .login-box,.fx-in *,.bnav *,.kl-msg,.hx-banner,.sk{animation:none!important}html[data-ny] header::after{animation:none}}
   `;
   document.head.appendChild(style);
 
@@ -163,5 +185,17 @@ const HubTheme = (() => {
   apply(false);
   if (!document.body) document.addEventListener("DOMContentLoaded", () => snow(ny() && !reduce()));
 
-  return { mount, apply, isDark, ny };
+  // Каскадна поява карток на щойно відкритій вкладці
+  let fxTimer = 0;
+  function enter(id) {
+    const tab = document.getElementById("tab-" + id);
+    if (!tab || reduce()) return;
+    document.querySelectorAll(".fx-in").forEach(x => x.classList.remove("fx-in"));
+    void tab.offsetWidth;
+    tab.classList.add("fx-in");
+    clearTimeout(fxTimer);
+    fxTimer = setTimeout(() => tab.classList.remove("fx-in"), 900);
+  }
+
+  return { mount, apply, isDark, ny, enter };
 })();
