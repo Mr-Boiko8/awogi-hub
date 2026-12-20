@@ -169,6 +169,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
   </header>
   <main>
     <div id="tab-home"></div>
+    <div id="tab-shift" class="hidden"></div>
     <div id="tab-chat" class="hidden"></div>
     <div id="tab-settings" class="hidden">
       <h1>Налаштування</h1>
@@ -209,6 +210,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="chat.js?v=1"></script>
 <script src="klc.js?v=2"></script>
 <script src="haccp.js?v=1"></script>
+<script src="mhome.js?v=2"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -233,7 +235,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -255,18 +257,21 @@ function mountCheck() {
     </div>`;
   root.onclick = e => { const b = e.target.closest("[data-c]"); if (b) openCheck(b.dataset.c); };
 }
-function openCheck(kind) {
+function openCheck(kind, fromHome, direct) {
+  // direct: відкрито плиткою з головної (вкладка «Перевірка» активується тут)
+  if (direct) openTab("check", "home");
   const root = $("#check-root");
   root.onclick = null;
-  root.innerHTML = `<button type="button" class="out" id="chkBack" style="margin-bottom:12px;min-height:46px">← Перевірка</button><div id="chk-sub"></div>`;
-  $("#chkBack").onclick = mountCheck;
+  root.innerHTML = `<button type="button" class="out" id="chkBack" style="margin-bottom:12px;min-height:46px">${fromHome ? "← Головна" : "← Перевірка"}</button><div id="chk-sub"></div>`;
+  $("#chkBack").onclick = fromHome ? () => openTab("home") : mountCheck;
   if (kind === "klc") HubKlc.mount($("#chk-sub")); else HubHaccp.mount($("#chk-sub"));
   window.scrollTo(0, 0);
 }
 
-function openTab(id) {
+const isMgr = () => !!(window.ME && ME.role === "менеджер азс");
+function openTab(id, hl) {
   document.querySelectorAll("[id^=tab-]").forEach(el => el.classList.toggle("hidden", el.id !== "tab-" + id));
-  const cur = id === "print" ? "gh" : id;
+  const cur = hl || (id === "print" ? "gh" : id);
   document.querySelectorAll("#tabs button, #bnav button, #moreGrid button").forEach(b => b.classList.toggle("on", b.dataset.k === cur));
   const moreBtn = document.querySelector('#bnav button[data-k="more"]');
   if (moreBtn) moreBtn.classList.toggle("on", !PRIMARY.includes(cur));
@@ -281,14 +286,20 @@ function openTab(id) {
   if (id === "tasks") HubTasks.mount($("#tasks-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
   if (id === "check") mountCheck();
-  if (id === "home" && $("#home-team")) HubTeam.home($("#home-team"));
-  if (id === "home") factHome();
-  if (id === "home" && $("#home-tasks")) HubTasks.home($("#home-tasks"));
+  if (id === "home" && isMgr() && $("#home-mgr")) HubMHome.mount($("#home-mgr"));
+  // план/факт, «Хто на зміні», завдання: менеджеру — у вкладці «Зміна», іншим — на головній
+  if ((id === "home" && !isMgr()) || id === "shift") {
+    if ($("#home-team")) HubTeam.home($("#home-team"));
+    factHome();
+    if ($("#home-tasks")) HubTasks.home($("#home-tasks"));
+  }
   window.scrollTo(0, 0);
 }
 
 // Іконки нижнього меню (контурні, 24×24)
-const PRIMARY = ["home", "st", "gh", "check"];
+const PRIMARY_DEFAULT = ["home", "st", "gh", "check"];
+const PRIMARY_MGR = ["home", "shift", "st", "gh"];
+let PRIMARY = PRIMARY_DEFAULT;
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   st: '<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
@@ -301,6 +312,8 @@ const ICONS = {
   rating: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4M12 13v4M8 20h8M10 17h4"/>',
   check: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4h6v3H9zM9 14l2 2 4-4"/>',
   users: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/>',
+  shift: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  haccp: '<path d="M12 3 4.5 6v5.5c0 4.6 3 8.3 7.5 9.5 4.5-1.2 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
   settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
 };
 const icon = k => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ICONS.more}</svg>`;
@@ -345,7 +358,20 @@ try { const d = new Date(document.lastModified); if (!isNaN(d)) VER = d.toLocale
 if (VER) $("#appVer").textContent = "v " + VER;
 HubPrint.onStatus = (text, on) => { const p = $("#printerPill"); p.textContent = text; p.classList.toggle("on", !!on); };
 
+function renderShift() {
+  $("#tab-shift").innerHTML = `<div id="home-fact"></div>
+    <div class="grid"><div class="card"><h2>Мої завдання</h2><div id="home-tasks"></div></div></div>
+    <div id="home-team"></div>`;
+}
+
 function renderHome(h, user) {
+  if (user.role === "менеджер азс") {
+    $("#tab-home").innerHTML = `<div class="hello"><div><p class="date">${VER ? "Оновлено " + esc(VER) : ""}</p></div></div><div id="home-mgr"></div>`;
+    renderShift();
+    if (!$("#tab-home").classList.contains("hidden")) HubMHome.mount($("#home-mgr"));
+    if (!$("#tab-shift").classList.contains("hidden")) openTab("shift");
+    return;
+  }
   $("#tab-home").innerHTML = `
     <div class="hello">
       <div><p class="date">${VER ? "Оновлено " + esc(VER) : ""}</p></div>
@@ -370,7 +396,8 @@ async function enter() {
   $("#uName").textContent = me.name;
   $("#uRole").textContent = ({ "оператор": "Оператор", "адмін": "Адмін", "менеджер азс": "Менеджер АЗС" })[me.role] || me.role;
   // «Перевірка»: менеджер, оператор і адмін (адмін бачить лише результати HACCP)
-  TABS = me.role === "менеджер азс" ? BASE_TABS.concat([["check","Перевірка"],["users","Працівники"]])
+  PRIMARY = me.role === "менеджер азс" ? PRIMARY_MGR : PRIMARY_DEFAULT;
+  TABS = me.role === "менеджер азс" ? [BASE_TABS[0], ["shift","Зміна"]].concat(BASE_TABS.slice(1), [["check","Перевірка"],["users","Працівники"]])
        : (me.role === "оператор" || me.role === "адмін") ? BASE_TABS.concat([["check","Перевірка"]]) : BASE_TABS;
   $("#sName").textContent = $("#uName").textContent;
   $("#sRole").textContent = $("#uRole").textContent;
