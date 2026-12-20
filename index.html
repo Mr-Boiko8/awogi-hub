@@ -117,10 +117,10 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 .chk-pick small{display:block;margin-top:4px;font-size:14px;font-weight:500;opacity:.85}
 /* нижнє меню (телефон) */
 .bnav{display:none}
-.phone .bnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(30,55,90,.07)}
-@supports (backdrop-filter:blur(1px)){.phone .bnav{background:color-mix(in srgb,var(--card) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}}
-.bnav button{position:relative;flex:1;min-width:0;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;color:var(--mute);font-size:11px;font-weight:600;padding:2px 0;-webkit-tap-highlight-color:transparent}
-.ic{width:58px;height:30px;border-radius:99px;display:grid;place-items:center;transition:background .2s,color .2s}
+.phone .bnav{display:flex;position:fixed;left:14px;right:14px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:20;padding:4px;border-radius:26px;background:var(--card);border:1px solid var(--line);box-shadow:0 8px 28px rgba(20,40,70,.16),0 2px 6px rgba(20,40,70,.08)}
+@supports (backdrop-filter:blur(1px)){.phone .bnav{background:color-mix(in srgb,var(--card) 78%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}}
+.bnav button{position:relative;flex:1;min-width:0;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:0;background:none;color:var(--mute);font-size:11px;font-weight:600;padding:2px 0;-webkit-tap-highlight-color:transparent}
+.ic{width:54px;height:28px;border-radius:99px;display:grid;place-items:center;transition:background .2s,color .2s}
 .ic svg{display:block}
 .bnav button.on{color:var(--brand)}
 .bnav button.on .ic{background:var(--tint)}
@@ -128,7 +128,8 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 .bnav #chatBadge{position:absolute;top:2px;left:calc(50% + 6px);margin:0}
 .phone header nav{display:none}
 .phone header{padding-bottom:10px}
-.phone main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.phone main{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+.phone .kl-bar{bottom:calc(76px + env(safe-area-inset-bottom))}
 .sheet{position:fixed;inset:0;z-index:40}
 .sheet-bg{position:absolute;inset:0;background:rgba(0,0,0,.42)}
 .sheet-panel{position:absolute;left:0;right:0;bottom:0;max-height:80vh;overflow-y:auto;background:var(--card);border-radius:26px 26px 0 0;padding:10px 16px max(24px,env(safe-area-inset-bottom));animation:sheetUp .22s ease-out}
