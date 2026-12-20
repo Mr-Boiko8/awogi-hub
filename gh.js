@@ -49,9 +49,6 @@ const HubGH = (() => {
     .gh-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
     .gh-meta div{padding:10px 12px;border-radius:12px;background:var(--bg);font-size:14px}
     .gh-meta b{display:block;font-size:16px;margin-top:2px}
-    .gh-prev{margin-top:16px;text-align:center}
-    .gh-prev canvas{max-width:100%;border:1px solid var(--line);background:#fff;border-radius:6px}
-    .gh-prev small{display:block;color:var(--mute);margin-top:6px}
     .gh-empty{padding:26px 14px;text-align:center;color:var(--mute)}
     .gh-err{color:var(--bad);font-weight:600;padding:14px}
   `;
@@ -122,8 +119,7 @@ const HubGH = (() => {
         <div class="gh-row"><input type="datetime-local" id="gh-start" data-start><button type="button" class="gh-now" data-act="now">Зараз</button></div>
         <div class="gh-res"><small>Вжити до</small><div class="big" data-end></div></div>
         <div class="gh-left" data-left></div>
-        <div class="gh-meta"><div>Виготовлено<b data-made></b></div><div>Термін<b>${esc(selected.term)} ${esc(selected.unit)}</b></div></div>
-        <div class="gh-prev" data-prev></div>`;
+        <div class="gh-meta"><div>Виготовлено<b data-made></b></div><div>Термін<b>${esc(selected.term)} ${esc(selected.unit)}</b></div></div>`;
       $in("[data-start]").value = inputValue(new Date());
     }
     update();
@@ -143,14 +139,6 @@ const HubGH = (() => {
     const el = $in("[data-left]");
     el.className = "gh-left " + (left ? "ok" : "bad");
     el.textContent = left ? `Залишилось: ${left}` : "Термін минув";
-
-    const prev = $in("[data-prev]");
-    const canvas = HubPrint.drawLabel(selected, start, end);
-    canvas.style.width = Math.min(canvas.width * 1.8, 340) + "px";
-    prev.replaceChildren(canvas);
-    const small = document.createElement("small");
-    small.textContent = "Так виглядатиме стікер";
-    prev.appendChild(small);
   }
 
   async function load() {
