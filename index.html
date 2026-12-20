@@ -183,6 +183,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
         <button class="btn" id="settingsLogout">Вийти</button>
       </div>
       <div id="theme-root"></div>
+      <div class="card" id="push-card" style="margin-top:14px"></div>
     </div>
     <div id="tab-print" class="hidden"><button type="button" class="out" style="margin-bottom:12px;min-height:46px" onclick="openTab('gh')">← ГХ</button><div id="print-root"></div></div>
     <div id="tab-gh" class="hidden"><div id="gh-root"></div></div>
@@ -215,6 +216,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="chat.js?v=1"></script>
 <script src="klc.js?v=2"></script>
 <script src="haccp.js?v=1"></script>
+<script src="push.js?v=1"></script>
 <script src="mhome.js?v=3"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -240,7 +242,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -291,7 +293,7 @@ function openTab(id, hl) {
   if (id === "tasks") HubTasks.mount($("#tasks-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
   if (id === "check") mountCheck();
-  if (id === "settings") HubTheme.mount($("#theme-root"));
+  if (id === "settings") { HubTheme.mount($("#theme-root")); HubPush.mount($("#push-card")); }
   if (id === "home" && isMgr() && $("#home-mgr")) HubMHome.mount($("#home-mgr"));
   // план/факт, «Хто на зміні», завдання: менеджеру — у вкладці «Зміна», іншим — на головній
   if ((id === "home" && !isMgr()) || id === "shift") {
@@ -411,6 +413,7 @@ async function enter() {
   buildTabs();
   if (window.Chat) Chat.init($("#tab-chat"));
   show("app");
+  HubPush.sync();
   openTab("home");
   renderHome(await api("home"), me);
 }
@@ -439,7 +442,7 @@ async function doLogin() {
 $("#brandBtn").onclick = () => { location.href = location.pathname + "?r=" + Date.now(); };
 $("#loginBtn").onclick = doLogin;
 $("#pw").onkeydown = e => { if (e.key === "Enter") doLogin(); };
-$("#logoutBtn").onclick = async () => { try { await api("logout"); } catch (e) {} authLost(); };
+$("#logoutBtn").onclick = async () => { try { await HubPush.detach(); } catch (e) {} try { await api("logout"); } catch (e) {} authLost(); };
 $("#settingsLogout").onclick = $("#logoutBtn").onclick;
 boot();
 </script>
