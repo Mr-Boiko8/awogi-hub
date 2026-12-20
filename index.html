@@ -218,7 +218,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="klc.js?v=2"></script>
 <script src="haccp.js?v=1"></script>
 <script src="push.js?v=1"></script>
-<script src="remind.js?v=1"></script>
+<script src="remind.js?v=2"></script>
 <script src="mhome.js?v=3"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -298,6 +298,7 @@ function openTab(id, hl) {
   if (id === "check") mountCheck();
   if (id === "settings") { HubTheme.mount($("#theme-root")); HubPush.mount($("#push-card")); }
   if (id === "home" && isMgr() && $("#home-mgr")) HubMHome.mount($("#home-mgr"));
+  if (id === "home" && isMgr() && $("#home-rem")) HubRemind.home($("#home-rem"));
   // план/факт, «Хто на зміні», завдання: менеджеру — у вкладці «Зміна», іншим — на головній
   if ((id === "home" && !isMgr()) || id === "shift") {
     if ($("#home-team")) HubTeam.home($("#home-team"));
@@ -379,9 +380,9 @@ function renderShift() {
 
 function renderHome(h, user) {
   if (user.role === "менеджер азс") {
-    $("#tab-home").innerHTML = `<div class="hello"><div><p class="date">${VER ? "Оновлено " + esc(VER) : ""}</p></div></div><div id="home-mgr"></div>`;
+    $("#tab-home").innerHTML = `<div class="hello"><div><p class="date">${VER ? "Оновлено " + esc(VER) : ""}</p></div></div><div id="home-mgr"></div><div id="home-rem"></div>`;
     renderShift();
-    if (!$("#tab-home").classList.contains("hidden")) HubMHome.mount($("#home-mgr"));
+    if (!$("#tab-home").classList.contains("hidden")) { HubMHome.mount($("#home-mgr")); HubRemind.home($("#home-rem")); }
     if (!$("#tab-shift").classList.contains("hidden")) openTab("shift");
     return;
   }
