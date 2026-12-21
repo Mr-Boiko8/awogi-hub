@@ -97,7 +97,7 @@ document.querySelectorAll("#tab-home .date").forEach(el => {
         <div class="mute" style="
           padding-top:10px;border-top:1px solid var(--line);
           font-size:12px">
-          ${status || "Інформацію оновлено автоматично"}
+          ${status || ""}
         </div>
       </div>
     `;
