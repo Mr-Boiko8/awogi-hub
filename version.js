@@ -48,6 +48,16 @@ const HubVersion = (() => {
     const updated = info
       ? formatDate(info.date)
       : "Не вдалося отримати дані";
+    // Оновлюємо версію у верхній панелі
+const headerVersion = document.querySelector("#appVer");
+if (headerVersion) {
+  headerVersion.textContent = info ? version : "";
+}
+
+// Оновлюємо дату на головній сторінці
+document.querySelectorAll("#tab-home .date").forEach(el => {
+  el.textContent = info ? "Оновлено " + updated : "";
+});
 
     root.innerHTML = `
       <div class="card" style="margin-top:14px">
