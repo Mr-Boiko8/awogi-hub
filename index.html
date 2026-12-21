@@ -195,7 +195,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
     <div id="tab-remind" class="hidden"><div id="remind-root"></div></div>
     <div id="tab-reports" class="hidden"><div id="reports-root"></div></div>
     <div id="tab-users" class="hidden"><div id="users-root"></div></div>
-    <div id="tab-rating" class="hidden"><div class="empty">Рейтинг: незабаром</div></div>
+    <div id="tab-kpi" class="hidden"><div id="kpi-root"></div></div>
   </main>
   <div id="bnav" class="bnav" role="navigation" aria-label="Основне меню"></div>
   <div id="moreSheet" class="sheet hidden" role="dialog" aria-label="Усі розділи">
@@ -220,12 +220,13 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="haccp.js?v=2"></script>
 <script src="push.js?v=1"></script>
 <script src="remind.js?v=3"></script>
+<script src="kpi.js?v=2"></script>
 <script src="fx.js?v=1"></script>
 <script src="mhome.js?v=5"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const BASE_TABS = [["home","Головна"],["st","СТ"],["gh","ГХ"],["reports","Звіти"],["tasks","Завдання"],["remind","Нагадування"],["team","Команда"],["chat","Чат"],["rating","Рейтинг"]];
+const BASE_TABS = [["home","Головна"],["st","СТ"],["gh","ГХ"],["reports","Звіти"],["tasks","Завдання"],["remind","Нагадування"],["team","Команда"],["chat","Чат"],["kpi","KPI"]];
 let TABS = BASE_TABS;
 const KEY = "awogi_hub_token";
 // Телефон визначаємо за коротшою стороною екрана (поворот не впливає)
@@ -246,7 +247,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubRemind.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubRemind.reset(); HubKpi.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -297,6 +298,7 @@ function openTab(id, hl) {
   if (id === "tasks") HubTasks.mount($("#tasks-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
   if (id === "remind") HubRemind.mount($("#remind-root"));
+  if (id === "kpi") HubKpi.mount($("#kpi-root"));
   if (id === "check") mountCheck();
   if (id === "settings") { HubTheme.mount($("#theme-root")); HubPush.mount($("#push-card")); HubFx.mount($("#fx-root")); }
   if (id === "home" && isMgr() && $("#home-mgr")) HubMHome.mount($("#home-mgr"));
@@ -324,6 +326,7 @@ const ICONS = {
   remind: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
   tasks: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
   team: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5a3.2 3.2 0 0 1 0 6.2M17.5 14.7c2.2.6 3.5 2.4 3.5 5.3"/>',
+  kpi: '<path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/>',
   rating: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4M12 13v4M8 20h8M10 17h4"/>',
   check: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4h6v3H9zM9 14l2 2 4-4"/>',
   users: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/>',
