@@ -13,6 +13,7 @@ const HubGH = (() => {
   let loading = false;
   let timer = 0;
   let version = 0;
+  let eventsRoot = null;
 
   const style = document.createElement("style");
   style.textContent = `
@@ -77,31 +78,31 @@ const HubGH = (() => {
 
 function menuHtml() {
   return `<h1>ГХ</h1>
-    <div class="gh-menu">
-      <button type="button" class="gh-big" data-act="calc">
-        <span class="gh-ic">🧮</span>
-        <span>
-          <b>Розрахунок дати ГХ</b>
-          <span class="t">Дата й час кінця терміну придатності, без друку</span>
-        </span>
-      </button>
+<div class="gh-menu">
+  <button type="button" class="gh-big" data-act="calc">
+    <span class="gh-ic">🧮</span>
+    <span>
+      <b>Розрахунок дати ГХ</b>
+      <span class="t">Дата й час кінця терміну придатності, без друку</span>
+    </span>
+  </button>
 
-      <button type="button" class="gh-big" data-act="print">
-        <span class="gh-ic">🖨</span>
-        <span>
-          <b>Друкувати стікер</b>
-          <span class="t">Вибрати продукт і надрукувати етикетку</span>
-        </span>
-      </button>
+  <button type="button" class="gh-big" data-act="techcards">
+    <span class="gh-ic">📋</span>
+    <span>
+      <b>Технологічні картки</b>
+      <span class="t">Каталог документів і перегляд PDF</span>
+    </span>
+  </button>
 
-      <button type="button" class="gh-big" data-act="techcards">
-        <span class="gh-ic">📋</span>
-        <span>
-          <b>Технологічні картки</b>
-          <span class="t">Каталог документів і перегляд PDF</span>
-        </span>
-      </button>
-    </div>`;
+  <button type="button" class="gh-big" data-act="print">
+    <span class="gh-ic">🖨</span>
+    <span>
+      <b>Друкувати стікер</b>
+      <span class="t">Вибрати продукт і надрукувати етикетку</span>
+    </span>
+  </button>
+</div>`;
 }
 
 
@@ -214,25 +215,57 @@ function menuHtml() {
     }
   }
 
-  function onInput(e) {
-    if (e.target.matches("[data-search]")) renderList();
-    else if (e.target.matches("[data-start]")) { manual = true; update(); }
+ function onInput(e) {
+  if (view !== "calc") return;
+
+  if (e.target.matches("[data-search]")) renderList();
+  else if (e.target.matches("[data-start]")) {
+    manual = true;
+    update();
   }
+}
 
   setInterval(() => { if (root && view === "calc" && selected && !document.hidden) update(); }, REFRESH_MS);
   document.addEventListener("visibilitychange", () => { if (root && view === "calc" && selected && !document.hidden) update(); });
 
-  return {
-    mount(el) {
-      if (root !== el) { root = el; el.onclick = onClick; el.oninput = onInput; }
-      view = "menu";
-      render();
-    },
-    reset() {
-      version++;
-      products = null; failed = ""; filter = "Усі"; selected = null; manual = false; view = "menu"; loading = false;
-      if (root) root.innerHTML = "";
-      root = null;
+return {
+  mount(el) {
+    if (eventsRoot !== el) {
+      if (eventsRoot) {
+        eventsRoot.removeEventListener("click", onClick);
+        eventsRoot.removeEventListener("input", onInput);
+      }
+
+      el.addEventListener("click", onClick);
+      el.addEventListener("input", onInput);
+
+      eventsRoot = el;
     }
-  };
+
+    root = el;
+    view = "menu";
+    render();
+  },
+
+  reset() {
+    version++;
+    products = null;
+    failed = "";
+    filter = "Усі";
+    selected = null;
+    manual = false;
+    view = "menu";
+    loading = false;
+
+    if (eventsRoot) {
+      eventsRoot.removeEventListener("click", onClick);
+      eventsRoot.removeEventListener("input", onInput);
+      eventsRoot = null;
+    }
+
+    if (root) root.innerHTML = "";
+
+    root = null;
+  }
+};
 })();
