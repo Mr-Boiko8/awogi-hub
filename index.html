@@ -207,7 +207,8 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 
 <script src="config.js"></script>
 <script src="print.js?v=6"></script>
-<script src="gh.js?v=3"></script>
+<script src="gh.js?v=4"></script>
+<script src="techcards.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="users.js"></script>
 <script src="st.js?v=2"></script>
@@ -249,7 +250,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubRemind.reset(); HubKpi.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubTechCards.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubRemind.reset(); HubKpi.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
