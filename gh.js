@@ -74,13 +74,36 @@ const HubGH = (() => {
   }
 
   // ---------- Меню ----------
-  function menuHtml() {
-    return `<h1>ГХ</h1>
-      <div class="gh-menu">
-        <button type="button" class="gh-big" data-act="calc"><span class="gh-ic">🧮</span><span><b>Розрахунок дати ГХ</b><span class="t">Дата й час кінця терміну придатності, без друку</span></span></button>
-        <button type="button" class="gh-big" data-act="print"><span class="gh-ic">🖨</span><span><b>Друкувати стікер</b><span class="t">Вибрати продукт і надрукувати етикетку</span></span></button>
-      </div>`;
-  }
+
+function menuHtml() {
+  return `<h1>ГХ</h1>
+    <div class="gh-menu">
+      <button type="button" class="gh-big" data-act="calc">
+        <span class="gh-ic">🧮</span>
+        <span>
+          <b>Розрахунок дати ГХ</b>
+          <span class="t">Дата й час кінця терміну придатності, без друку</span>
+        </span>
+      </button>
+
+      <button type="button" class="gh-big" data-act="print">
+        <span class="gh-ic">🖨</span>
+        <span>
+          <b>Друкувати стікер</b>
+          <span class="t">Вибрати продукт і надрукувати етикетку</span>
+        </span>
+      </button>
+
+      <button type="button" class="gh-big" data-act="techcards">
+        <span class="gh-ic">📋</span>
+        <span>
+          <b>Технологічні картки</b>
+          <span class="t">Каталог документів і перегляд PDF</span>
+        </span>
+      </button>
+    </div>`;
+}
+
 
   // ---------- Розрахунок ----------
   function calcHtml() {
@@ -169,6 +192,15 @@ const HubGH = (() => {
     if (!b) return;
     const d = b.dataset;
     if (d.act === "print") openTab("print");
+    else if (d.act === "techcards") {
+  HubTechCards.mount(root, () => {
+    root.onclick = onClick;
+    root.oninput = onInput;
+    view = "menu";
+    render();
+    window.scrollTo(0, 0);
+  });
+}
     else if (d.act === "calc") { view = "calc"; render(); window.scrollTo(0, 0); }
     else if (d.act === "menu") { view = "menu"; render(); window.scrollTo(0, 0); }
     else if (d.act === "now") { manual = false; $in("[data-start]").value = inputValue(new Date()); update(); }
