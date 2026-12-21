@@ -429,6 +429,7 @@ async function enter() {
   buildTabs();
   if (window.Chat) Chat.init($("#tab-chat"));
   show("app");
+  HubVersion.mount($("#app-version-root"));
   HubPush.sync();
   openTab("home");
   renderHome(await api("home"), me);
