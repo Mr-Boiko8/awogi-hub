@@ -346,6 +346,7 @@ const HubKlc = (() => {
       draft = null;
       view = { name: "session", op: rec.operator, day: rec.day };
       notice = `Збережено: ${rec.client} — ${rec.score} / ${MAX}`;
+      fxEvent(rec.score >= 27 ? "good" : "ok");
     } catch (e) {
       if (my !== version) return;
       notice = "⚠ Не збережено: " + e.message;
@@ -354,6 +355,8 @@ const HubKlc = (() => {
   }
 
   // ---------- Відправка звіту ----------
+
+  function fxEvent(type) { try { window.dispatchEvent(new CustomEvent("hub:event", { detail: { type } })); } catch (e) {} }
 
   async function send(force) {
     if (busy) return;
@@ -376,6 +379,7 @@ const HubKlc = (() => {
         ];
         notice = (r.sent ? "Звіт надіслано. " : "⚠ Звіт НЕ надіслано. ") + parts.join(" · ")
           + (r.errors && r.errors.length ? " — " + r.errors.join("; ") : "");
+        fxEvent(r.sent ? "ok" : "error");
         await reloadQuiet();
       }
     } catch (e) {
