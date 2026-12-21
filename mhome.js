@@ -22,6 +22,11 @@ const HubMHome = (() => {
     .mh-tile small{display:block;color:var(--mute);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
     .mh-tile small i{font-style:normal;font-weight:700;color:var(--ink)}
     .mh-tile small i.mh-clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+    .mh-edit .mh-tile{animation:mh-wig .25s ease-in-out infinite alternate;cursor:grab}
+    .mh-edit .mh-tile.drag{animation:none;opacity:.55;transform:scale(1.04);z-index:2}
+    @keyframes mh-wig{from{transform:rotate(-1.4deg)}to{transform:rotate(1.4deg)}}
+    .mh-done{display:none;width:100%;margin:-4px 0 14px;padding:12px;border:0;border-radius:14px;background:var(--brand);color:var(--brand-ink);font:inherit;font-weight:700}
+    .mh-tiles.mh-edit~.mh-done{display:block}
     .mh-now{margin-bottom:16px}
     .mh-now h2{font-size:17px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
     .mh-now h2 button{border:0;background:none;color:var(--brand);font:inherit;font-size:14px;font-weight:700;padding:4px}
@@ -33,6 +38,24 @@ const HubMHome = (() => {
     .mh-p small{color:var(--mute);font-weight:500;font-size:12px}
   `;
   document.head.appendChild(style);
+
+  // Порядок плиток (довге натискання → перетягування), зберігається на пристрої
+  const ORDER_KEY = () => "awogi_mh_order_" + (window.ME && ME.name || "");
+  let editing = false;
+  const TILE_KEYS = ["klc", "haccp", "remind"];
+  function order() {
+    let o = [];
+    try { o = JSON.parse(localStorage.getItem(ORDER_KEY())) || []; } catch (e) {}
+    o = o.filter(k => TILE_KEYS.includes(k));
+    TILE_KEYS.forEach(k => { if (!o.includes(k)) o.push(k); });
+    return o;
+  }
+  function saveOrder(o) { try { localStorage.setItem(ORDER_KEY(), JSON.stringify(o)); } catch (e) {} }
+  const tileHtml = k => k === "klc"
+    ? `<button type="button" class="mh-tile" data-open="klc" data-k="klc"><span class="mh-ic">${icon("check")}</span><b>КЛС</b><small>${klcText()}</small></button>`
+    : k === "haccp"
+    ? `<button type="button" class="mh-tile" data-open="haccp" data-k="haccp"><span class="mh-ic">${icon("haccp")}</span><b>HACCP</b><small>${haccpText()}</small></button>`
+    : remTiles().split('<button type="button" class="mh-tile" data-go="remind">').join('<button type="button" class="mh-tile" data-go="remind" data-k="remind">');
 
   const stars = n => { let s = ""; for (let i = 0; i < 5; i++) s += i < n ? "⭐" : "☆"; return s; };
   const dayText = d => { const p = String(d).split("-"); return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : d; };
@@ -99,11 +122,8 @@ const HubMHome = (() => {
 
   function render() {
     if (!el) return;
-    el.innerHTML = `<div class="mh-tiles">
-        <button type="button" class="mh-tile" data-open="klc"><span class="mh-ic">${icon("check")}</span><b>КЛС</b><small>${klcText()}</small></button>
-        <button type="button" class="mh-tile" data-open="haccp"><span class="mh-ic">${icon("haccp")}</span><b>HACCP</b><small>${haccpText()}</small></button>
-        ${remTiles()}
-      </div>${nowHtml()}`;
+    el.innerHTML = `<div class="mh-tiles${editing ? " mh-edit" : ""}">${order().map(tileHtml).join("")}</div>
+      <button type="button" class="mh-done" data-done="1">Готово</button>${nowHtml()}`;
   }
 
   async function loadKlc(my) {
@@ -169,7 +189,36 @@ const HubMHome = (() => {
     if (my === version) render();
   }
 
+  let press = null, drag = null;
+  function onDown(e) {
+    const t = e.target.closest(".mh-tile");
+    if (!t) return;
+    if (editing) { drag = { k: t.dataset.k, id: e.pointerId }; t.classList.add("drag"); try { t.setPointerCapture(e.pointerId); } catch (x) {} return; }
+    const k = t.dataset.k, id = e.pointerId;
+    press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+      press = null; editing = true; drag = { k, id }; window.__mhLong = Date.now(); render();
+      const nt = el && el.querySelector(`.mh-tile[data-k="${k}"]`);
+      if (nt) { nt.classList.add("drag"); try { nt.setPointerCapture(id); } catch (x) {} }
+      window.dispatchEvent(new CustomEvent("hub:event", { detail: { type: "ok" } }));
+    }, 550) };
+  }
+  function onMove(e) {
+    if (press && (Math.abs(e.clientX - press.x) > 10 || Math.abs(e.clientY - press.y) > 10)) { clearTimeout(press.timer); press = null; }
+    if (!drag) return;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const tgt = under && under.closest && under.closest(".mh-tile");
+    if (!tgt || tgt.dataset.k === drag.k) return;
+    const o = order(), a = o.indexOf(drag.k), b = o.indexOf(tgt.dataset.k);
+    o.splice(a, 1); o.splice(b, 0, drag.k);
+    saveOrder(o); render();
+    const nt = el.querySelector(`.mh-tile[data-k="${drag.k}"]`);
+    if (nt) { nt.classList.add("drag"); try { nt.setPointerCapture(drag.id); } catch (x) {} }
+  }
+  function onUp() { if (press) { clearTimeout(press.timer); press = null; } if (drag) { drag = null; render(); } }
+
   function onClick(e) {
+    if (e.target.closest("[data-done]")) { editing = false; render(); return; }
+    if (editing || (window.__mhLong && Date.now() - window.__mhLong < 600)) { e.preventDefault(); return; }
     const o = e.target.closest("[data-open]");
     if (o) { openCheck(o.dataset.open, true, true); return; }
     const g = e.target.closest("[data-go]");
@@ -177,7 +226,13 @@ const HubMHome = (() => {
   }
 
   return {
-    mount(box) { el = box; el.onclick = onClick; render(); refresh(); },
+    mount(box) {
+      el = box; el.onclick = onClick; editing = false;
+      el.onpointerdown = onDown; el.onpointermove = onMove; el.onpointerup = onUp; el.onpointercancel = onUp;
+      el.addEventListener("touchmove", e => { if (editing && e.cancelable) e.preventDefault(); }, { passive: false });
+      el.oncontextmenu = e => { if (e.target.closest(".mh-tile")) e.preventDefault(); };
+      render(); refresh();
+    },
     reset() { version++; klc = haccp = shift = rem = undefined; remToday = ""; photos = {}; loading = false; if (el) el.innerHTML = ""; el = null; }
   };
 })();
