@@ -367,6 +367,7 @@ const HubHaccp = (function () {
         ? "✅ Перевірку збережено, звіт надіслано в Telegram."
         : "Перевірку збережено, але звіт у Telegram не надіслано" + (r.errors && r.errors.length ? ": " + r.errors.join("; ") : "") + ".";
       view = "detail"; render();
+      try { window.dispatchEvent(new CustomEvent("hub:event", { detail: { type: r.audit.percent >= st.good ? "good" : "ok" } })); } catch (e2) {}
     } catch (e) {
       err.textContent = e.message;
       btn.disabled = false; btn.textContent = "Надіслати перевірку";
