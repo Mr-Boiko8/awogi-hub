@@ -12,6 +12,8 @@ let pdfZoom = 1;
 let pdfRenderVersion = 0;
 let pdfResizeObserver = null;
 let requestVersion = 0;
+  let eventsRoot = null;
+let active = false;
 
   const CATEGORIES = [
     "Усі",
@@ -563,77 +565,99 @@ async function openPdf(file) {
   }
 }
   function onClick(event) {
-    const button = event.target.closest("button");
-    if (!button || !root || !root.contains(button)) return;
+  if (!active) return;
 
-    if (button.dataset.act === "back") {
-      closePdf();
-      requestVersion++;
-      if (typeof onBack === "function") onBack();
-      return;
-    }
+  const button = event.target.closest("button");
+  if (!button || !root || !root.contains(button)) return;
 
-    if (button.dataset.act === "refresh") {
-      loadFiles();
-      return;
-    }
+  if (button.dataset.act === "back") {
+    active = false;
+    closePdf();
+    requestVersion++;
 
-    if (button.dataset.category) {
-      category = button.dataset.category;
-      render();
-      return;
-    }
-
-    if (button.dataset.fileId) {
-      const file = files.find(item => String(item.id) === button.dataset.fileId);
-      if (file) openPdf(file);
-    }
+    if (typeof onBack === "function") onBack();
+    return;
   }
 
+  if (button.dataset.act === "refresh") {
+    loadFiles();
+    return;
+  }
+
+  if (button.dataset.category) {
+    category = button.dataset.category;
+    render();
+    return;
+  }
+
+  if (button.dataset.fileId) {
+    const file = files.find(
+      item => String(item.id) === button.dataset.fileId
+    );
+    if (file) openPdf(file);
+  }
+}
   function onInput(event) {
-    if (event.target.matches("[data-search]")) {
-      search = event.target.value;
-      const position = event.target.selectionStart;
-      render();
-      const input = root.querySelector("[data-search]");
-      if (input) {
-        input.focus();
-        input.setSelectionRange(position, position);
-      }
+  if (!active) return;
+
+  if (event.target.matches("[data-search]")) {
+    search = event.target.value;
+    const position = event.target.selectionStart;
+
+    render();
+
+    const input = root.querySelector("[data-search]");
+    if (input) {
+      input.focus();
+      input.setSelectionRange(position, position);
     }
   }
+}
 
   function mount(element, backCallback) {
-    closePdf();
+  closePdf();
 
-    root = element;
-    onBack = backCallback || null;
-    files = [];
-    category = "Усі";
-    search = "";
+  root = element;
+  onBack = backCallback || null;
+  files = [];
+  category = "Усі";
+  search = "";
+  active = true;
 
-    root.onclick = onClick;
-    root.oninput = onInput;
-
-    loadFiles();
-  }
-
-  function reset() {
-    requestVersion++;
-    closePdf();
-
-    if (root) {
-      root.onclick = null;
-      root.oninput = null;
-      root.innerHTML = "";
+  if (eventsRoot !== root) {
+    if (eventsRoot) {
+      eventsRoot.removeEventListener("click", onClick);
+      eventsRoot.removeEventListener("input", onInput);
     }
 
-    root = null;
-    onBack = null;
-    files = [];
-    category = "Усі";
-    search = "";
+    root.addEventListener("click", onClick);
+    root.addEventListener("input", onInput);
+
+    eventsRoot = root;
   }
+
+  loadFiles();
+}
+
+function reset() {
+  requestVersion++;
+  active = false;
+  closePdf();
+
+  if (eventsRoot) {
+    eventsRoot.removeEventListener("click", onClick);
+    eventsRoot.removeEventListener("input", onInput);
+    eventsRoot = null;
+  }
+
+  if (root) root.innerHTML = "";
+
+  root = null;
+  onBack = null;
+  files = [];
+  category = "Усі";
+  search = "";
+}
 
   return { mount, reset };
 })();
