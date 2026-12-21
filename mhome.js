@@ -27,6 +27,12 @@ const HubMHome = (() => {
     @keyframes mh-wig{from{transform:rotate(-1.4deg)}to{transform:rotate(1.4deg)}}
     .mh-done{display:none;width:100%;margin:-4px 0 14px;padding:12px;border:0;border-radius:14px;background:var(--brand);color:var(--brand-ink);font:inherit;font-weight:700}
     .mh-tiles.mh-edit~.mh-done{display:block}
+    .mh-r{border-color:var(--brand)}
+    .mh-r.soon{border-color:var(--warn)}
+    .mh-r .mh-ric{background:var(--tint);color:var(--brand)}
+    .mh-r .mh-ric svg{width:22px;height:22px}
+    .mh-r .t b{font-size:14px}
+    .mh-r .t small{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .mh-now{margin-bottom:16px}
     .mh-now h2{font-size:17px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
     .mh-now h2 button{border:0;background:none;color:var(--brand);font:inherit;font-size:14px;font-weight:700;padding:4px}
@@ -42,7 +48,7 @@ const HubMHome = (() => {
   // Порядок плиток (довге натискання → перетягування), зберігається на пристрої
   const ORDER_KEY = () => "awogi_mh_order_" + (window.ME && ME.name || "");
   let editing = false;
-  const TILE_KEYS = ["klc", "haccp", "remind"];
+  const TILE_KEYS = ["klc", "haccp"];
   function order() {
     let o = [];
     try { o = JSON.parse(localStorage.getItem(ORDER_KEY())) || []; } catch (e) {}
@@ -55,7 +61,7 @@ const HubMHome = (() => {
     ? `<button type="button" class="mh-tile" data-open="klc" data-k="klc"><span class="mh-ic">${icon("check")}</span><b>КЛС</b><small>${klcText()}</small></button>`
     : k === "haccp"
     ? `<button type="button" class="mh-tile" data-open="haccp" data-k="haccp"><span class="mh-ic">${icon("haccp")}</span><b>HACCP</b><small>${haccpText()}</small></button>`
-    : remTiles().split('<button type="button" class="mh-tile" data-go="remind">').join('<button type="button" class="mh-tile" data-go="remind" data-k="remind">');
+    : "";
 
   const stars = n => { let s = ""; for (let i = 0; i < 5; i++) s += i < n ? "⭐" : "☆"; return s; };
   const dayText = d => { const p = String(d).split("-"); return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : d; };
@@ -90,18 +96,18 @@ const HubMHome = (() => {
     return { text: day + " · " + r.time, soon: false };
   }
 
-  function remTiles() {
-    const open = '<button type="button" class="mh-tile" data-go="remind">';
-    const ic = `<span class="mh-ic">${icon("remind")}</span>`;
-    if (rem === undefined) return `${open}${ic}<b>Нагадування</b><small><span class="sk"></span><span class="sk s"></span></small></button>`;
-    if (rem === null) return `${open}${ic}<b>Нагадування</b><small>Не вдалося завантажити.<br>Торкніться, щоб відкрити</small></button>`;
-    if (!rem.length) return `${open}${ic}<b>Нагадування</b><small>Немає запланованих.<br>Торкніться, щоб створити</small></button>`;
-    return rem.map(r => {
+  // Нагадування — компактна смужка, як «Зараз на зміні»
+  function remHtml() {
+    let body;
+    if (rem === undefined) body = '<span class="sk"></span><span class="sk s"></span>';
+    else if (rem === null) body = '<div class="mute">Не вдалося завантажити нагадування.</div>';
+    else if (!rem.length) body = '<div class="mute">Немає запланованих нагадувань.</div>';
+    else body = `<div class="mh-row">${rem.map(r => {
       const w = remWhen(r);
-      const sub = [REPEAT_LABEL[r.repeat], r.label !== "Мені" ? "Кому: " + r.label : ""].filter(Boolean).join(" · ");
-      return `${open}${ic}<b class="${w.soon ? "soon" : ""}">${esc(w.text)}</b>
-        <small><i class="mh-clamp">${esc(r.text)}</i>${sub ? "<br>" + esc(sub) : ""}</small></button>`;
-    }).join("");
+      return `<button type="button" class="mh-p mh-r${w.soon ? " soon" : ""}" data-go="remind"><span class="ava mh-ric">${icon("remind")}</span>
+        <span class="t"><b>${esc(w.text)}</b><small>${esc(r.text)}</small></span></button>`;
+    }).join("")}</div>`;
+    return `<div class="card mh-now"><h2>Нагадування <button type="button" data-go="remind">Усі →</button></h2>${body}</div>`;
   }
 
   function avatar(p) {
@@ -123,7 +129,7 @@ const HubMHome = (() => {
   function render() {
     if (!el) return;
     el.innerHTML = `<div class="mh-tiles${editing ? " mh-edit" : ""}">${order().map(tileHtml).join("")}</div>
-      <button type="button" class="mh-done" data-done="1">Готово</button>${nowHtml()}`;
+      <button type="button" class="mh-done" data-done="1">Готово</button>${remHtml()}${nowHtml()}`;
   }
 
   async function loadKlc(my) {
