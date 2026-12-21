@@ -185,6 +185,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
       <div id="theme-root"></div>
       <div class="card" id="push-card" style="margin-top:14px"></div>
       <div id="fx-root"></div>
+      <div id="app-version-root"></div>
     </div>
     <div id="tab-print" class="hidden"><button type="button" class="out" style="margin-bottom:12px;min-height:46px" onclick="openTab('gh')">← ГХ</button><div id="print-root"></div></div>
     <div id="tab-gh" class="hidden"><div id="gh-root"></div></div>
@@ -222,6 +223,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="remind.js?v=3"></script>
 <script src="kpi.js?v=2"></script>
 <script src="fx.js?v=1"></script>
+  <script src="version.js?v=1"></script>
 <script src="mhome.js?v=5"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -300,7 +302,12 @@ function openTab(id, hl) {
   if (id === "remind") HubRemind.mount($("#remind-root"));
   if (id === "kpi") HubKpi.mount($("#kpi-root"));
   if (id === "check") mountCheck();
-  if (id === "settings") { HubTheme.mount($("#theme-root")); HubPush.mount($("#push-card")); HubFx.mount($("#fx-root")); }
+  if (id === "settings") {
+  HubTheme.mount($("#theme-root"));
+  HubPush.mount($("#push-card"));
+  HubFx.mount($("#fx-root"));
+  HubVersion.mount($("#app-version-root"));
+}
   if (id === "home" && isMgr() && $("#home-mgr")) HubMHome.mount($("#home-mgr"));
   // план/факт, «Хто на зміні», завдання: менеджеру — у вкладці «Зміна», іншим — на головній
   if ((id === "home" && !isMgr()) || id === "shift") {
