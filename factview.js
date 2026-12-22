@@ -78,7 +78,8 @@ const HubFactView = (() => {
     q("fvNow").classList.toggle("hidden", !sel);
     if (shown && document.activeElement !== q("fvDate")) q("fvDate").value = toIso(shown.d);
     q("fvShift").querySelectorAll("button").forEach(b => b.classList.toggle("on", !!shown && b.dataset.s === shown.s));
-    q("fvSub").textContent = (sel ? "" : "Поточна зміна · ") + (updated && data ? "оновлено " + updated : "");
+    q("fvSub").textContent = (sel ? "" : "Поточна зміна · ") + (updated && data ? "оновлено " + updated : "")
+      + (data && !data.error ? (data.sent ? " · звіт надіслано " + data.sent.at + " (" + data.sent.by + ")" : " · звіт не надсилався") : "");
 
     const body = q("fvBody");
     if (!data) { body.innerHTML = `<div class="mute">${esc(failed || "Завантаження…")}</div>`; return; }
