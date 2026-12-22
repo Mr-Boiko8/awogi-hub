@@ -97,7 +97,7 @@ const HubFactView = (() => {
       const diff = has ? round(fact - plan) : null;
       const left = has ? Math.max(0, round(plan - fact)) : null;
       return `<div class="fv-row${has && left === 0 ? " fv-ok" : ""}">
-        <div class="fv-name">${esc(i.label)}<span class="fv-bar"><i style="width:${Math.min(100, pct || 0)}%"></i></span></div>
+        <div class="fv-name">${esc(i.label)}${i.tobacco !== undefined ? ` <small class="mute" style="font-weight:500">· з них тютюн: ${show(plain(i.tobacco) || 0)}</small>` : ""}<span class="fv-bar"><i style="width:${Math.min(100, pct || 0)}%"></i></span></div>
         <div class="fv-c" data-l="План">${has ? show(plan) : "—"}</div>
         <div class="fv-c" data-l="Факт">${show(fact)}</div>
         <div class="fv-c ${diff === null ? "" : diff < 0 ? "fv-neg" : "fv-pos"}" data-l="Різниця">${diff === null ? "—" : signed(diff)}</div>
