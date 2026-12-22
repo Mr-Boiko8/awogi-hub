@@ -222,7 +222,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="haccp.js?v=2"></script>
 <script src="push.js?v=1"></script>
 <script src="remind.js?v=3"></script>
-<script src="kpi.js?v=2"></script>
+<script src="kpi.js?v=3"></script>
 <script src="fx.js?v=1"></script>
   <script src="version.js?v=1"></script>
 <script src="mhome.js?v=5"></script>
@@ -316,6 +316,7 @@ function openTab(id, hl) {
     factHome();
     if ($("#home-tasks")) HubTasks.home($("#home-tasks"));
   }
+  if (id === "home" && !isMgr() && $("#home-rating")) HubKpi.home($("#home-rating"));
   HubTheme.enter(id === "print" ? "print" : id);
   window.scrollTo(0, 0);
 }
@@ -404,16 +405,14 @@ function renderHome(h, user) {
     </div>
     <div id="home-fact"></div>
     <div class="grid">
-      ${user.role === "менеджер азс" ? "" : `<div class="card"><h2>Мій рейтинг</h2>
-        <div class="big">${esc(h.rating.place)} місце</div>
-        <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>`}
+      <div id="home-rating"></div>
       <div class="card"><h2>Мої завдання</h2><div id="home-tasks"></div></div>
     </div>
-    <div id="home-team"></div>
-    ${h.test && user.role !== "менеджер азс" ? '<p class="test">План і зміна реальні. Рейтинг поки тестовий.</p>' : ""}`;
+    <div id="home-team"></div>`;
   HubTeam.home($("#home-team"));
   factHome();
   HubTasks.home($("#home-tasks"));
+  HubKpi.home($("#home-rating"));
 }
 
 async function enter() {
