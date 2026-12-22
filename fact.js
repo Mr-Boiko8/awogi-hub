@@ -76,7 +76,12 @@ const HubFact = (() => {
   };
   const round = n => Math.round(n * 100) / 100;
   const show = n => round(n).toLocaleString("uk-UA", { maximumFractionDigits: 2 });
-  const total = it => Math.max(0, round(it.fact + it.sending + it.pending));
+  // СТбезТТ = СТ − тютюн: оператор вносить тютюн, тому для цього показника «сума» — це тютюн
+  const isTob = it => it.key === "ctnott";
+  const total = it => Math.max(0, round((isTob(it) ? it.tob : it.fact) + it.sending + it.pending));
+  // Факт, який показуємо й рахуємо у відсотках
+  const shown = it => isTob(it) && items.ct ? Math.max(0, round(total(items.ct) - total(it))) : total(it);
+  const apiKey = key => key === "ctnott" ? "tobacco" : key;
 
   function signature() {
     return JSON.stringify([data.date, data.shift, data.error, data.items.map(i => [i.key, i.label, i.plan]), (data.shifts || []).map(x => x.date + x.shift)]);
@@ -89,15 +94,15 @@ const HubFact = (() => {
       return;
     }
     const rows = data.items.map(i => `<div class="fc-row" data-key="${esc(i.key)}">
-        <div class="fc-name">${esc(i.label)}<span class="fc-bar"><i></i></span>${data.shift === "08-00" ? `<div class="fc-cash"><span>З каси:</span>
-          <input inputmode="decimal" data-cash placeholder="з початку доби" aria-label="З каси з початку доби: ${esc(i.label)}" autocomplete="off">
+        <div class="fc-name">${esc(i.label)}<span class="fc-bar"><i></i></span>${i.key === "ctnott" ? `<div class="fc-tob mute"></div>` : ""}${data.shift === "08-00" ? `<div class="fc-cash"><span>${i.key === "ctnott" ? "Тютюн з каси:" : "З каси:"}</span>
+          <input inputmode="decimal" data-cash placeholder="з початку доби" aria-label="${i.key === "ctnott" ? "Тютюн" : "З каси"} з початку доби: ${esc(i.label)}" autocomplete="off">
           <button type="button" class="btn sm alt" data-cashgo>Записати</button><span class="fc-cashnote"></span></div>` : ""}</div>
         <span class="fc-pct"></span>
         <span class="fc-num fc-plan">${esc(i.plan === "" || i.plan == null ? "—" : i.plan)}</span>
         <b class="fc-num fc-fact"></b>
         <div class="fc-ctl">
           <button type="button" class="minus" data-sign="-1" aria-label="Відняти">−</button>
-          <input inputmode="decimal" placeholder="1" aria-label="Скільки: ${esc(i.label)}" autocomplete="off">
+          <input inputmode="decimal" placeholder="${i.key === "ctnott" ? "тютюн" : "1"}" aria-label="Скільки${i.key === "ctnott" ? " тютюну" : ""}: ${esc(i.label)}" autocomplete="off">
           <button type="button" data-sign="1" aria-label="Додати">+</button>
         </div>
         <span class="fc-left"></span>
@@ -125,11 +130,17 @@ const HubFact = (() => {
     el.querySelectorAll(".fc-row[data-key]").forEach(row => {
       const it = items[row.dataset.key];
       const plan = num(it.plan);
-      const fact = total(it);
+      const fact = shown(it);
       const percent = plan > 0 ? Math.floor(fact * 100 / plan + 1e-9) : null;
       const left = plan > 0 ? round(plan - fact) : null;
       if (it.sending || it.pending) saving = true;
 
+      const tobEl = row.querySelector(".fc-tob");
+      if (tobEl) {
+        const tob = total(it), ct = items.ct ? total(items.ct) : 0;
+        tobEl.textContent = "Тютюн: " + show(tob) + " · СТбезТТ = СТ − тютюн" + (tob > ct ? " · тютюн більший за СТ" : "");
+        tobEl.style.color = tob > ct ? "var(--warn)" : "";
+      }
       row.classList.toggle("fc-done", left !== null && left <= 0);
       row.querySelector(".fc-pct").textContent = percent === null ? "—" : percent + "%";
       row.querySelector(".fc-bar i").style.width = Math.min(100, percent || 0) + "%";
@@ -142,7 +153,8 @@ const HubFact = (() => {
     if (data.shift === "08-00" && data.base) {
       el.querySelectorAll(".fc-row[data-key]").forEach(row => {
         const note = row.querySelector(".fc-cashnote");
-        if (note) note.textContent = "− за 00-08: " + show(data.base[row.dataset.key] || 0);
+        const baseVal = row.dataset.key === "ctnott" ? data.base.tobacco : data.base[row.dataset.key];
+        if (note) note.textContent = "− за 00-08: " + show(baseVal || 0);
       });
     }
     const info = el.querySelector(".fc-sentinfo");
@@ -178,10 +190,10 @@ const HubFact = (() => {
       const next = {};
       result.items.forEach(i => {
         const old = sameShift ? items[i.key] : null;
-        if (!old) { next[i.key] = { fact: i.fact, plan: i.plan, label: i.label, pending: 0, sending: 0, timer: null, saved: 0 }; return; }
+        if (!old) { next[i.key] = { key: i.key, fact: i.fact, tob: i.tobacco || 0, plan: i.plan, label: i.label, pending: 0, sending: 0, timer: null, saved: 0 }; return; }
         old.plan = i.plan;
         // відповідь могла застаріти, поки ми зберігали
-        if (!old.sending && old.saved <= savesBefore) old.fact = i.fact;
+        if (!old.sending && old.saved <= savesBefore) { old.fact = i.fact; if (i.tobacco !== undefined) old.tob = i.tobacco; }
         next[i.key] = old;
       });
       if (!sameShift) saveError = "";
@@ -213,7 +225,7 @@ const HubFact = (() => {
     box.onclick = ev => {
       const t = ev.target.closest("button"); if (!t) return;
       if (t.dataset.later !== undefined) { try { localStorage.setItem(SNOOZE_KEY, String(Date.now() + 30 * 60000)); } catch (e) {} }
-      else if (t.dataset.open !== undefined) { pick(data.prev.date, data.prev.shift); }
+      else if (t.dataset.open !== undefined) { try { localStorage.setItem(SNOOZE_KEY, String(Date.now() + 30 * 60000)); } catch (e) {} pick(data.prev.date, data.prev.shift); }
       box.remove();
     };
   }
@@ -242,16 +254,16 @@ const HubFact = (() => {
     const key = row.dataset.key, it = items[key], input = row.querySelector("[data-cash]");
     const typed = num(input.value);
     if (!(typed >= 0)) { saveError = "Введіть число з каси."; return update(); }
-    const base = (data.base && data.base[key]) || 0;
+    const base = (data.base && data.base[isTob(it) ? "tobacco" : key]) || 0;
     const target = round(typed - base);
-    if (target < 0) { saveError = `«${it.label}»: сума з каси менша за факт 00-08 (${show(base)}).`; return update(); }
+    if (target < 0) { saveError = `«${isTob(it) ? "Тютюн" : it.label}»: сума з каси менша за факт 00-08 (${show(base)}).`; return update(); }
     saveError = ""; clearTimeout(it.timer); it.pending = 0;
     const my = version, shift = { date: data.date, shift: data.shift };
     try {
-      const r = await api("factAdd", { date: shift.date, shift: shift.shift, key, set: target });
+      const r = await api("factAdd", { date: shift.date, shift: shift.shift, key: apiKey(key), set: target });
       if (my !== version) return;
       if (r.stale) { saveError = "Ця зміна вже недоступна."; return update(); }
-      it.fact = r.fact; it.saved = ++saves; input.value = "";
+      if (isTob(it)) it.tob = r.fact; else it.fact = r.fact; it.saved = ++saves; input.value = "";
       update();
     } catch (e) { if (my === version) { saveError = e.message; update(); } }
   }
@@ -294,7 +306,7 @@ const HubFact = (() => {
     update();
 
     try {
-      const result = await api("factAdd", { date: shift.date, shift: shift.shift, key: key, delta: it.sending });
+      const result = await api("factAdd", { date: shift.date, shift: shift.shift, key: apiKey(key), delta: it.sending });
       if (started !== version) return;
       if (result.stale) {
         it.sending = 0; it.pending = 0;
@@ -303,7 +315,7 @@ const HubFact = (() => {
         saveError = "Почалася нова зміна: останнє число не записано.";
         return update();
       }
-      it.fact = result.fact;
+      if (isTob(it)) it.tob = result.fact; else it.fact = result.fact;
       it.saved = ++saves;
       it.sending = 0;
       update();
