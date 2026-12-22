@@ -12,6 +12,9 @@ const HubFact = (() => {
   let updated = "";
   let version = 0;     // змінюється після виходу
   let saves = 0;       // лічильник успішних збережень
+  let sel = null;      // вибрана зміна { date, shift }; null — поточна
+  let subState = null; // стан кнопки звіту: { kind: "ask"|"ok"|"warn", text }
+  let submitting = false;
 
   const style = document.createElement("style");
   style.textContent = `
@@ -36,6 +39,25 @@ const HubFact = (() => {
     .fc-left small{display:block;font-size:11px;font-weight:600;color:var(--mute)}
     .fc-done .fc-pct,.fc-done .fc-left{color:var(--ok)}
     .fc-done .fc-bar i{background:var(--ok)}
+    .fc-pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 4px}
+    .fc-pick button{padding:9px 4px;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-weight:700;font-size:14px;line-height:1.2}
+    .fc-pick button small{display:block;font-weight:500;font-size:12px;color:var(--mute)}
+    .fc-pick button.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+    .fc-pick button.on small{color:inherit;opacity:.85}
+    .fc-cash{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;font-weight:500;color:var(--mute);flex-wrap:wrap}
+    .fc-cash input{width:130px;padding:8px;font-size:16px}
+    .fc-cash .btn{padding:9px 12px;font-size:14px}
+    .fc-send{margin-top:16px}
+    .fc-send .btn{font-size:17px;padding:16px}
+    .fc-sub-msg{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--tint);border:1px solid var(--line);font-size:14px}
+    .fc-sub-msg.warn{border-color:var(--warn);color:var(--warn)}
+    .fc-sub-msg .row{display:flex;gap:8px;margin-top:10px}
+    .fc-sub-msg .row .btn{flex:1}
+    .fc-rem{position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:20px}
+    .fc-rem>div{max-width:380px;width:100%;background:var(--card);border-radius:20px;padding:20px;box-shadow:var(--shadow)}
+    .fc-rem h3{margin:0 0 8px}
+    .fc-rem .row{display:flex;gap:8px;margin-top:16px}
+    .fc-rem .row .btn{flex:1}
     @media (max-width:640px){
       .fc-head{display:none}
       .fc-row{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:8px}
@@ -57,7 +79,7 @@ const HubFact = (() => {
   const total = it => Math.max(0, round(it.fact + it.sending + it.pending));
 
   function signature() {
-    return JSON.stringify([data.date, data.shift, data.error, data.items.map(i => [i.key, i.label, i.plan])]);
+    return JSON.stringify([data.date, data.shift, data.error, data.items.map(i => [i.key, i.label, i.plan]), (data.shifts || []).map(x => x.date + x.shift)]);
   }
 
   function build() {
@@ -67,7 +89,9 @@ const HubFact = (() => {
       return;
     }
     const rows = data.items.map(i => `<div class="fc-row" data-key="${esc(i.key)}">
-        <div class="fc-name">${esc(i.label)}<span class="fc-bar"><i></i></span></div>
+        <div class="fc-name">${esc(i.label)}<span class="fc-bar"><i></i></span>${data.shift === "08-00" ? `<div class="fc-cash"><span>З каси:</span>
+          <input inputmode="decimal" data-cash placeholder="з початку доби" aria-label="З каси з початку доби: ${esc(i.label)}" autocomplete="off">
+          <button type="button" class="btn sm alt" data-cashgo>Записати</button><span class="fc-cashnote"></span></div>` : ""}</div>
         <span class="fc-pct"></span>
         <span class="fc-num fc-plan">${esc(i.plan === "" || i.plan == null ? "—" : i.plan)}</span>
         <b class="fc-num fc-fact"></b>
@@ -81,11 +105,15 @@ const HubFact = (() => {
 
     el.innerHTML = `<div class="card">
       <h2>План на зміну ${esc(data.shift)}</h2>
+      <div class="fc-pick">${(data.shifts || []).map(x => `<button type="button" data-pick="${x.role}" data-date="${esc(x.date)}" data-shift="${esc(x.shift)}">${({ prev: "Попередня", cur: "Поточна", next: "Наступна" })[x.role]}<small>${esc(x.shift)} · ${esc(x.date.slice(0, 5))}</small></button>`).join("")}</div>
       <div class="mute">${esc(data.date)} <span class="fc-state"></span></div>
       <div class="err fc-error" role="alert"></div>
       ${data.error ? `<div class="mute">${esc(data.error)}</div>` : `
         <div class="fc-row fc-head"><span class="fc-name">Показник</span><span>%</span><span>План</span><span>Факт</span><span>Додати / відняти</span><span>Залишилось</span></div>
-        ${rows}`}
+        ${rows}
+        <div class="fc-send"><div class="mute fc-sentinfo" style="margin-bottom:8px"></div>
+          <button type="button" class="btn" data-submit>Надіслати звіт у групу й записати в базу</button>
+          <div class="fc-subbox"></div></div>`}
     </div>`;
     built = signature();
   }
@@ -110,6 +138,23 @@ const HubFact = (() => {
         : left > 0 ? `${show(left)}<small>залишилось</small>`
         : `✓<small>${left < 0 ? "понад план " + show(-left) : "виконано"}</small>`;
     });
+    el.querySelectorAll(".fc-pick button").forEach(b => b.classList.toggle("on", b.dataset.date === data.date && b.dataset.shift === data.shift));
+    if (data.shift === "08-00" && data.base) {
+      el.querySelectorAll(".fc-row[data-key]").forEach(row => {
+        const note = row.querySelector(".fc-cashnote");
+        if (note) note.textContent = "− за 00-08: " + show(data.base[row.dataset.key] || 0);
+      });
+    }
+    const info = el.querySelector(".fc-sentinfo");
+    if (info) info.textContent = data.sent ? `Записано в базу ${data.sent.at} · ${data.sent.by} (за зміну ${data.shift})` : "Звіт за цю зміну ще не надсилався.";
+    const btn = el.querySelector("[data-submit]");
+    if (btn) { btn.disabled = submitting; btn.textContent = submitting ? "Надсилаю…" : data.sent ? "Надіслати звіт ще раз" : "Надіслати звіт у групу й записати в базу"; }
+    const box = el.querySelector(".fc-subbox");
+    if (box) {
+      box.innerHTML = !subState ? "" : subState.kind === "ask"
+        ? `<div class="fc-sub-msg warn">${esc(subState.text)}<div class="row"><button type="button" class="btn alt sm" data-no>Скасувати</button><button type="button" class="btn sm" data-yes>Так, перезаписати</button></div></div>`
+        : `<div class="fc-sub-msg ${subState.kind === "warn" ? "warn" : ""}">${esc(subState.text)}</div>`;
+    }
     el.querySelector(".fc-state") && (el.querySelector(".fc-state").textContent =
       saving ? "· зберігаю…" : updated ? "· оновлено " + updated : "");
     el.querySelector(".fc-error") && (el.querySelector(".fc-error").textContent =
@@ -126,7 +171,7 @@ const HubFact = (() => {
     const started = version;
     const savesBefore = saves;
     try {
-      const result = await api("factGet");
+      const result = await api("factGet", sel ? { date: sel.date, shift: sel.shift } : {});
       if (started !== version) return;
 
       const sameShift = data && data.date === result.date && data.shift === result.shift;
@@ -144,12 +189,100 @@ const HubFact = (() => {
       data = result;
       failed = "";
       updated = new Date().toLocaleTimeString("uk-UA");
+      if (sel && result.isCurrent) sel = null;
     } catch (e) {
       if (started !== version) return;
       failed = e.name === "TypeError" ? "немає зв’язку із сервером" : e.message;
     }
     render();
+    remind();
   }
+
+  // ---------- нагадування: внести й надіслати факт за зміну, що закінчилась ----------
+  const SNOOZE_KEY = "awogi_fact_snooze";
+  function remind() {
+    if (!data || !data.prev || !el || el.offsetParent === null || document.querySelector(".fc-rem")) return;
+    if (!data.prev.hasPlan || data.prev.sent || data.sinceStart < 10) return;
+    try { if (Number(localStorage.getItem(SNOOZE_KEY)) > Date.now()) return; } catch (e) {}
+    const box = document.createElement("div");
+    box.className = "fc-rem"; box.setAttribute("role", "dialog");
+    box.innerHTML = `<div><h3>Факт за зміну ${esc(data.prev.shift)}</h3>
+      <div>Зміна ${esc(data.prev.shift)} (${esc(data.prev.date)}) закінчилась. Внесіть факт і надішліть звіт у групу.</div>
+      <div class="row"><button type="button" class="btn alt sm" data-later>Пізніше</button><button type="button" class="btn sm" data-open>Внести</button></div></div>`;
+    document.body.appendChild(box);
+    box.onclick = ev => {
+      const t = ev.target.closest("button"); if (!t) return;
+      if (t.dataset.later !== undefined) { try { localStorage.setItem(SNOOZE_KEY, String(Date.now() + 30 * 60000)); } catch (e) {} }
+      else if (t.dataset.open !== undefined) { pick(data.prev.date, data.prev.shift); }
+      box.remove();
+    };
+  }
+
+  // ---------- вибір зміни ----------
+  async function pick(date, shift) {
+    await flush();
+    sel = (data && data.shifts && data.shifts.some(x => x.role === "cur" && x.date === date && x.shift === shift)) ? null : { date, shift };
+    Object.values(items).forEach(it => clearTimeout(it.timer));
+    data = null; items = {}; built = ""; subState = null; saveError = "";
+    render();
+    refresh();
+  }
+
+  // Дочекатися, поки всі зміни підуть на сервер
+  async function flush() {
+    Object.keys(items).forEach(k => { clearTimeout(items[k].timer); send(k); });
+    for (let i = 0; i < 50; i++) {
+      if (!Object.values(items).some(it => it.pending || it.sending)) return;
+      await new Promise(r => setTimeout(r, 100));
+    }
+  }
+
+  // ---------- «З каси» (08-00): факт зміни = сума з початку доби − факт 00-08 ----------
+  async function cash(row) {
+    const key = row.dataset.key, it = items[key], input = row.querySelector("[data-cash]");
+    const typed = num(input.value);
+    if (!(typed >= 0)) { saveError = "Введіть число з каси."; return update(); }
+    const base = (data.base && data.base[key]) || 0;
+    const target = round(typed - base);
+    if (target < 0) { saveError = `«${it.label}»: сума з каси менша за факт 00-08 (${show(base)}).`; return update(); }
+    saveError = ""; clearTimeout(it.timer); it.pending = 0;
+    const my = version, shift = { date: data.date, shift: data.shift };
+    try {
+      const r = await api("factAdd", { date: shift.date, shift: shift.shift, key, set: target });
+      if (my !== version) return;
+      if (r.stale) { saveError = "Ця зміна вже недоступна."; return update(); }
+      it.fact = r.fact; it.saved = ++saves; input.value = "";
+      update();
+    } catch (e) { if (my === version) { saveError = e.message; update(); } }
+  }
+
+  // ---------- Надіслати звіт ----------
+  async function submit(replace) {
+    if (submitting || !data) return;
+    submitting = true; subState = null; update();
+    const my = version;
+    try {
+      await flush();
+      const r = await api("factSubmit", { date: data.date, shift: data.shift, replace: replace === true });
+      if (my !== version) return;
+      if (r.empty || r.noRow) { subState = { kind: "warn", text: r.message }; fxEvent("error"); }
+      else if (r.alreadyExists) {
+        subState = { kind: "ask", text: "Дані за цю зміну вже внесені" + (r.sent ? ` (${r.sent.at}, ${r.sent.by})` : r.operator ? " (оператор: " + r.operator + ")" : "") + ". Бажаєте перезаписати?" };
+      } else if (r.ok) {
+        subState = r.telegram === "ok"
+          ? { kind: "ok", text: `Дані записано в базу ${r.at} за зміну ${data.shift}. Звіт надіслано в групу.` }
+          : { kind: "warn", text: `Дані записано в базу ${r.at} за зміну ${data.shift}, але в групу не надіслано: ${r.telegram}` };
+        fxEvent(r.telegram === "ok" ? "ok" : "error");
+      }
+    } catch (e) {
+      if (my !== version) return;
+      subState = { kind: "warn", text: "Не вдалося надіслати: " + e.message };
+      fxEvent("error");
+    } finally { submitting = false; }
+    update();
+    refresh();
+  }
+  function fxEvent(type) { try { window.dispatchEvent(new CustomEvent("hub:event", { detail: { type } })); } catch (e) {} }
 
   async function send(key) {
     const it = items[key];
@@ -189,7 +322,7 @@ const HubFact = (() => {
   function change(row, sign) {
     const key = row.dataset.key;
     const it = items[key];
-    const input = row.querySelector("input");
+    const input = row.querySelector(".fc-ctl input");
     const text = input.value.replace(/\s/g, "").replace(",", ".");
     const amount = text === "" ? 1 : Number(text);
 
@@ -209,11 +342,20 @@ const HubFact = (() => {
   }
 
   function onClick(event) {
-    const button = event.target.closest("button[data-sign]");
-    if (button) change(button.closest(".fc-row"), Number(button.dataset.sign));
+    const t = event.target;
+    const button = t.closest("button[data-sign]");
+    if (button) return change(button.closest(".fc-row"), Number(button.dataset.sign));
+    const p = t.closest("button[data-pick]");
+    if (p) return pick(p.dataset.date, p.dataset.shift);
+    const c = t.closest("button[data-cashgo]");
+    if (c) return cash(c.closest(".fc-row"));
+    if (t.closest("button[data-submit]")) return submit(false);
+    if (t.closest("button[data-yes]")) return submit(true);
+    if (t.closest("button[data-no]")) { subState = null; update(); }
   }
 
   function onKey(event) {
+    if (event.key === "Enter" && event.target.hasAttribute("data-cash")) { cash(event.target.closest(".fc-row")); event.target.blur(); return; }
     if (event.key === "Enter" && event.target.tagName === "INPUT") {
       change(event.target.closest(".fc-row"), 1);
       event.target.blur();
@@ -237,7 +379,8 @@ const HubFact = (() => {
     reset() {
       version++;
       Object.values(items).forEach(it => clearTimeout(it.timer));
-      data = null; items = {}; built = ""; failed = ""; saveError = ""; updated = "";
+      data = null; items = {}; built = ""; failed = ""; saveError = ""; updated = ""; sel = null; subState = null; submitting = false;
+      const rem = document.querySelector(".fc-rem"); if (rem) rem.remove();
       if (el) el.innerHTML = "";
       el = null;
     }
