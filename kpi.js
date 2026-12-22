@@ -4,6 +4,7 @@ const HubKpi = (function () {
 
   let el = null, box = null, data = null;
   let tab = "rating", opIdx = null, cat = 0, loadErr = "", refreshing = false;
+  let homeEl = null, homeData = undefined, wantMine = false;   // картка «Мій рейтинг» на головній
 
   // ---------- теплі кольори ----------
   // 0 → теракота, 60 → помаранчевий, 85 → піщано-золотий, 100 (план) → м'який салатовий, 130+ → шавлія
@@ -81,6 +82,22 @@ const HubKpi = (function () {
 .kp-heat td.nd{color:var(--mute);font-weight:500}
 .kp-heat td.nm,.kp-heat th.nm{position:sticky;left:0;z-index:1;background:var(--card);text-align:left;min-width:96px;max-width:110px;padding:0 8px;color:var(--ink);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .kp-heat tr.me td.nm{color:var(--brand)}
+.kh{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:20px;padding:18px;background:var(--card);color:var(--ink);font:inherit;box-shadow:var(--shadow);-webkit-tap-highlight-color:transparent}
+.kh:active{background:var(--tint)}
+.kh-h{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:17px;margin-bottom:14px}
+.kh-h i{font-style:normal;color:var(--mute);font-size:22px;line-height:1}
+.kh-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.kh-who{display:flex;align-items:center;gap:12px;min-width:0}
+.kh .kp-pl{width:56px;height:56px;font-size:24px}
+.kh-place{font-size:20px;font-weight:800;letter-spacing:-.4px;line-height:1.15}
+.kh-place small{display:block;font-size:13px;font-weight:600;color:var(--mute);letter-spacing:0}
+.kh-pct{font-size:30px;font-weight:800;letter-spacing:-1px;white-space:nowrap}
+.kh-klc{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.kh-lbl{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.kh-kv{font-size:22px;font-weight:800;margin:2px 0;letter-spacing:-.4px}
+.kh-kv small{font-size:15px;font-weight:600;color:var(--mute)}
+.kh-kv span{font-size:15px;margin-left:8px;letter-spacing:0}
+.kh-upd{margin-top:12px;font-size:12px;color:var(--mute)}
 .kp-st{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .kp-tile{padding:16px;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:var(--shadow);min-width:0}
 .kp-tile h3{margin:0 0 6px;font-size:15px;color:var(--mute)}
@@ -128,15 +145,71 @@ const HubKpi = (function () {
     box = el.firstChild;
     box.addEventListener("click", onClick);
     tab = "rating"; opIdx = null; loadErr = "";
+    applyWant();
     if (data) render(); else box.innerHTML = '<div class="empty">Завантаження…</div>';
     load(false);
   }
 
-  function reset() { el = null; box = null; data = null; tab = "rating"; opIdx = null; loadErr = ""; refreshing = false; }
+  function reset() { el = null; box = null; data = null; tab = "rating"; opIdx = null; loadErr = ""; refreshing = false; homeEl = null; homeData = undefined; wantMine = false; }
+
+  // Якщо перейшли з головної — одразу відкриваємо картку цього працівника
+  function applyWant() {
+    if (!wantMine || !data) return;
+    wantMine = false;
+    const i = data.operators.findIndex(isMe);
+    if (i >= 0) opIdx = i;
+  }
+
+  // ---------- картка «Мій рейтинг» на головній ----------
+  const stars = n => { let t = ""; for (let i = 0; i < 5; i++) t += i < n ? "⭐" : "☆"; return t; };
+  const dayText = d => String(d).split("-").reverse().join(".");
+
+  function paintHome() {
+    if (!homeEl) return;
+    const d = homeData;
+    let inner;
+    if (d === undefined) {
+      inner = `<div class="kh-h"><span>Мій рейтинг</span><i>›</i></div><span class="sk"></span><span class="sk s"></span>`;
+    } else if (d === null) {
+      inner = `<div class="kh-h"><span>Мій рейтинг</span><i>›</i></div><div class="mute">Не вдалося завантажити. Торкніться, щоб відкрити KPI.</div>`;
+    } else {
+      inner = `<div class="kh-h"><span>Мій рейтинг</span><i>›</i></div>`;
+      if (d.found) {
+        const medal = d.place !== null && d.place <= 3 ? "p" + d.place : "";
+        inner += `<div class="kh-top"><div class="kh-who"><span class="kp-pl ${medal}">${esc(pl(d.place))}</span>
+          <div class="kh-place">${d.place !== null ? esc(d.place) + " місце" : "Місце не вказано"}<small>з ${esc(d.of)} операторів</small></div></div>
+          <div class="kh-pct">${p2(d.total)}</div></div>${bar(d.total, scaleFor([d.total]), null)}`;
+      } else {
+        inner += `<div class="mute">Вас поки немає в таблиці рейтингу.</div>`;
+      }
+      if (d.klc) {
+        const k = d.klc;
+        inner += `<div class="kh-klc"><div class="kh-lbl">КЛС · ${esc(dayText(k.day))}</div>
+          <div class="kh-kv">${nf(k.score, 1)} <small>/ ${esc(k.max)}</small><span>${stars(Math.round(k.score / k.max * 5))}</span></div>
+          <div class="mute">Оцінок цього року: ${esc(k.days)}${k.days > 1 ? " · середня " + nf(k.avgYear, 1) : ""}</div></div>`;
+      }
+      if (d.updated) inner += `<div class="kh-upd">${esc(d.updated)}</div>`;
+    }
+    homeEl.innerHTML = `<button type="button" class="kh">${inner}</button>`;
+  }
+
+  async function home(root) {
+    homeEl = root;
+    if (!root) return;
+    ensureCss();
+    root.onclick = () => { wantMine = true; openTab("kpi"); };
+    paintHome();                       // одразу з попередніх даних, щоб не мигало
+    try {
+      const r = await api("kpi", { op: "me" });
+      if (homeEl !== root) return;
+      homeData = r && !r.error ? r : (homeData === undefined ? null : homeData);
+    } catch (e) { if (homeEl === root && homeData === undefined) homeData = null; }
+    paintHome();
+  }
 
   async function load(fresh) {
     refreshing = true;
-    try { data = await call(fresh); loadErr = ""; }
+    try { data = await call(fresh); loadErr = ""; applyWant(); }
     catch (e) { loadErr = e.message; }
     refreshing = false;
     if (!box) return;
@@ -255,5 +328,5 @@ const HubKpi = (function () {
     else if (a === "refresh") { if (!refreshing) { refreshing = true; render(); await load(true); } }
   }
 
-  return { mount: mount, reset: reset };
+  return { mount: mount, home: home, reset: reset };
 })();
