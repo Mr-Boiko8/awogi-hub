@@ -374,6 +374,11 @@ window.HubST = (function () {
       .stl-wo:active{background:var(--tint)}
       .stl-wo:disabled{opacity:.5}
       .stl-wo-done{font-size:12px;color:var(--mute);white-space:nowrap}
+      .stl-absent{border:1px solid var(--warn);background:transparent;color:var(--warn);border-radius:99px;padding:4px 11px;font-weight:700;font-size:12px}
+      .stl-absent:active{background:var(--tint)}
+      .stl-absent:disabled{opacity:.5}
+      .stl-absent-done{font-size:12px;font-weight:800;color:var(--warn);white-space:nowrap}
+      .stl-absent-by{font-size:11px;color:var(--mute);white-space:nowrap}
       .stl-h{padding:10px 0 2px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
       .stl-fab{position:fixed;right:16px;bottom:24px;z-index:15;display:flex;align-items:center;gap:8px;border:0;border-radius:99px;padding:13px 20px 13px 16px;font-weight:800;font-size:15px;background:var(--brand);color:var(--brand-ink);box-shadow:0 8px 22px rgba(13,127,102,.38),0 2px 6px rgba(20,40,70,.2);-webkit-tap-highlight-color:transparent}
       .stl-fab:active{transform:scale(.97)}
@@ -468,36 +473,43 @@ window.HubST = (function () {
   const nk = s => String(s || "").replace(/\s+/g, " ").trim().toLocaleLowerCase("uk");
   const same = (a, b) => (cn(a.code) && cn(a.code) === cn(b.code)) || nk(a.name) === nk(b.name);
 
-const LF = {
-  active: i => !i.wo && (i.days === null || i.days >= 0),
-  expired: i => i.days !== null && i.days < 0,
-  written: i => i.wo,
-  all: () => true,
-  soon: i => !i.wo && i.days !== null && i.days >= 0 && i.days <= 3,
-  disc: i => !i.wo && !!(i.disc && i.disc.active)
-};
+  const LF = {
+    active: i => !i.wo && (i.days === null || i.days >= 0),
+    expired: i => i.days !== null && i.days < 0,
+    absent: i => !!i.absent,
+    written: i => i.wo,
+    all: () => true,
+    soon: i => !i.wo && i.days !== null && i.days >= 0 && i.days <= 3,
+    disc: i => !i.wo && !!(i.disc && i.disc.active)
+  };
 
-const CHIPS = [["active", "Активні"], ["expired", "Протерміновані"], ["disc", "Уцінка −20%"], ["soon", "До 3 днів"], ["written", "Списані"], ["all", "Усі"]];
+  const CHIPS = [
+    ["active", "Активні"],
+    ["expired", "Протерміновані"],
+    ["absent", "Відсутні"],
+    ["disc", "Уцінка −20%"],
+    ["soon", "До 3 днів"],
+    ["written", "Списані"],
+    ["all", "Усі"]
+  ];
 
-  const grp = it => it.wo ? 3 : it.days === null ? 1 : it.days < 0 ? 2 : 0;
-const GROUP_TITLE = ["Діючі, найближчий термін зверху", "Без дати", "Протерміновані", "Списані"];
+  const grp = it => it.wo ? 3 : it.absent ? 4 : it.days === null ? 1 : it.days < 0 ? 2 : 0;
+  const GROUP_TITLE = ["Діючі, найближчий термін зверху", "Без дати", "Протерміновані", "Списані", "Відсутні"];
 
-function order(a, b) {
-  // У списку «Протерміновані» статус списання
-  // не впливає на місце товару.
-  if (lfilter === "expired") {
-    return b.it.days - a.it.days ||
-      a.it.name.localeCompare(b.it.name, "uk");
+  function order(a, b) {
+    // У фільтрі «Протерміновані» статус списання/відсутності не змінює місце запису.
+    if (lfilter === "expired") {
+      return b.it.days - a.it.days || a.it.name.localeCompare(b.it.name, "uk");
+    }
+
+    const ga = grp(a.it), gb = grp(b.it);
+    if (ga !== gb) return ga - gb;
+
+    const byName = a.it.name.localeCompare(b.it.name, "uk");
+    if (ga === 2) return b.it.days - a.it.days || byName;
+    if (ga === 0) return a.it.days - b.it.days || byName;
+    return byName;
   }
-
-  const ga = grp(a.it), gb = grp(b.it);
-  if (ga !== gb) return ga - gb;
-
-  const byName = a.it.name.localeCompare(b.it.name, "uk");
-  if (ga === 2) return b.it.days - a.it.days || byName;
-  if (ga === 0) return a.it.days - b.it.days || byName;
-  return byName;
-}
 
   function dayInfo(it) {
     if (it.wo) return { t: "списано", c: "wo" };
@@ -510,7 +522,7 @@ function order(a, b) {
     return { t: d + " дн", c: d <= 3 ? "warn" : "ok" };
   }
 
-  // Значок й підказка уцінки: лише для непрострочених і несписаних
+  // Значок й підказка уцінки: лише для непротермінованих і несписаних
   function discParts(it) {
     if (!it.disc || it.wo || it.days === null || it.days < 0) {
       return { chip: "", hint: "" };
@@ -540,6 +552,19 @@ function order(a, b) {
     return "";
   }
 
+  function absentPart(it, i) {
+    if (it.absent) {
+      return `<span class="stl-absent-done">Відсутній · ${esc(String(it.absentAt || "").slice(0, 10))}</span>` +
+        (it.absentBy ? `<span class="stl-absent-by">${esc(it.absentBy)}</span>` : "");
+    }
+
+    if (canWO() && !it.wo) {
+      return `<button class="stl-absent" data-absent="${i}">Відсутній</button>`;
+    }
+
+    return "";
+  }
+
   function rowHtml(it, i) {
     const d = dayInfo(it), dp = discParts(it);
 
@@ -558,6 +583,7 @@ function order(a, b) {
         <span class="stl-d ${d.c}">${d.t}</span>
         ${dp.chip}
         ${woPart(it, i)}
+        ${absentPart(it, i)}
       </div>
     </div>`;
   }
@@ -595,7 +621,7 @@ function order(a, b) {
       : '<div class="mute" style="padding:16px 0">' +
         (lquery
           ? "Нічого не знайдено"
-          : ({ expired: "Протермінованих немає", active: "Діючих записів немає", disc: "Зараз немає товарів, які можна уцінити", written: "Списаних немає", soon: "Немає товарів із терміном до 3 днів" })[lfilter] || "Нічого не знайдено") +
+          : ({ expired: "Протермінованих немає", absent: "Відсутніх товарів немає", active: "Діючих записів немає", disc: "Зараз немає товарів, які можна уцінити", written: "Списаних немає", soon: "Немає товарів із терміном до 3 днів" })[lfilter] || "Нічого не знайдено") +
         "</div>";
   }
 
@@ -671,6 +697,56 @@ function order(a, b) {
     refreshView();
   }
 
+  /* ---------- «Відсутній»: фіксуємо конкретний запис товару ---------- */
+  async function markAbsent(i) {
+    const it = items && items[i];
+    if (!it || it.absent || it.wo || !canWO() || writing) return;
+
+    if (!confirm(`Позначити «${it.name}» (${it.qty} шт., термін до ${dmy(it.date)}) як відсутній?`)) return;
+
+    writing = true;
+
+    const prev = {
+      absent: it.absent,
+      absentBy: it.absentBy,
+      absentAt: it.absentAt
+    };
+
+    const now = new Date();
+    const p2 = n => String(n).padStart(2, "0");
+    const nowTxt = p2(now.getDate()) + "." + p2(now.getMonth() + 1) + "." + now.getFullYear() +
+      " " + p2(now.getHours()) + ":" + p2(now.getMinutes());
+
+    it.absent = true;
+    it.absentBy = (window.ME && ME.name) || "";
+    it.absentAt = nowTxt;
+    refreshView();
+
+    try {
+      const r = await api("stMarkAbsent", {
+        row: it.row,
+        name: it.name,
+        code: it.code,
+        date: it.date,
+        qty: it.qty
+      });
+
+      if (r) {
+        it.absent = true;
+        it.absentBy = r.by || it.absentBy;
+        it.absentAt = r.at || it.absentAt;
+      }
+    } catch (e) {
+      it.absent = prev.absent;
+      it.absentBy = prev.absentBy;
+      it.absentAt = prev.absentAt;
+      lmsg(e.message, true);
+    }
+
+    writing = false;
+    refreshView();
+  }
+
   /* ---------- історія товару ---------- */
   function renderHist() {
     const box = q("stHistView");
@@ -704,6 +780,7 @@ function order(a, b) {
             <div class="sth-line">${esc(it.qty)} шт${it.note ? " · " + esc(it.note) : ""}</div>
             <div class="sth-line">Внесено ${esc(it.added || "—")}${it.who ? " · " + esc(it.who) : ""}</div>
             ${it.wo ? `<div class="sth-line">Списано ${esc(it.woAt || "")}${it.woBy ? " · " + esc(it.woBy) : ""}</div>` : ""}
+            ${it.absent ? `<div class="sth-line">Відсутній з ${esc(it.absentAt || "")}${it.absentBy ? " · позначив: " + esc(it.absentBy) : ""}</div>` : ""}
             ${dp.hint}
             ${discountHistory(it)}
             ${woPart(it, i) ? `<div style="margin-top:6px">${woPart(it, i)}</div>` : ""}
@@ -772,11 +849,13 @@ function order(a, b) {
         q("stReload").onclick = loadList;
 
         root.addEventListener("click", e => {
-          const b = e.target.closest("[data-wo],[data-go],[data-lf],[data-hist]");
+          const b = e.target.closest("[data-wo],[data-absent],[data-go],[data-lf],[data-hist]");
           if (!b) return;
 
           if (b.dataset.wo !== undefined) {
             writeOff(Number(b.dataset.wo));
+          } else if (b.dataset.absent !== undefined) {
+            markAbsent(Number(b.dataset.absent));
           } else if (b.dataset.go) {
             go(b.dataset.go);
           } else if (b.dataset.lf) {
