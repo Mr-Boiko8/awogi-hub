@@ -19,24 +19,29 @@ const HubFact = (() => {
   const style = document.createElement("style");
   style.textContent = `
     #home-fact{margin-bottom:14px}
-    .fc-row{display:grid;grid-template-columns:minmax(0,1fr) 54px 62px 62px 196px 96px;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
-    .fc-head{border-top:0;padding:4px 0;font-size:12px;font-weight:700;color:var(--mute)}
-    .fc-row>span,.fc-row>b{text-align:center}
-    .fc-row .fc-name{text-align:left;overflow-wrap:anywhere}
-    .fc-name{font-weight:600}
-    .fc-bar{display:block;height:7px;margin-top:6px;border-radius:6px;background:var(--line);overflow:hidden}
+    .fc-row{padding:9px 0 10px;border-top:1px solid var(--line)}
+    .fc-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+    .fc-name{font-weight:700;min-width:0;white-space:nowrap}
+    .fc-pct{font-weight:800;font-size:13px;color:var(--warn);margin-left:4px}
+    .fc-nums{display:flex;align-items:baseline;gap:8px;flex:none;font-size:14px;color:var(--mute)}
+    .fc-plan::before{content:"план ";font-size:12px}
+    .fc-fact{font-size:20px;color:var(--ink)}
+    .fc-fact::before{content:"факт ";font-size:12px;font-weight:500;color:var(--mute)}
+    .fc-left{font-weight:700;color:var(--ink)}
+    .fc-left small{display:none}
+    .fc-left:not(.fc-ok)::before{content:"ще ";font-size:12px;font-weight:500;color:var(--mute)}
+    .fc-bar{display:block;height:6px;margin:6px 0 8px;border-radius:6px;background:var(--line);overflow:hidden}
     .fc-bar i{display:block;height:100%;width:0;background:var(--brand);transition:width .2s}
     .fc-error:empty{display:none}
-    .fc-pct{font-weight:800;color:var(--warn)}
-    .fc-num{font-size:20px}
     .fc-ctl{display:flex;gap:6px}
-    .fc-ctl button{position:relative;flex:none;width:52px;height:52px;padding:0;border:0;border-radius:12px;font-size:0;-webkit-appearance:none;appearance:none;background:var(--brand);color:var(--brand-ink);touch-action:manipulation}
-    .fc-ctl button::before,.fc-ctl button[data-sign="1"]::after{content:"";position:absolute;left:50%;top:50%;width:22px;height:4px;margin:-2px 0 0 -11px;border-radius:2px;background:currentColor}
+    .fc-ctl button{position:relative;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:11px;font-size:0;-webkit-appearance:none;appearance:none;background:var(--brand);color:var(--brand-ink);touch-action:manipulation}
+    .fc-ctl button::before,.fc-ctl button[data-sign="1"]::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:3px;margin:-1.5px 0 0 -9px;border-radius:2px;background:currentColor}
     .fc-ctl button[data-sign="1"]::after{transform:rotate(90deg)}
     .fc-ctl button.minus{background:var(--line);color:var(--ink)}
-    .fc-ctl input{flex:1;width:0;min-width:0;height:52px;padding:4px;text-align:center;font-size:20px}
-    .fc-left{font-size:22px;font-weight:800}
-    .fc-left small{display:block;font-size:11px;font-weight:600;color:var(--mute)}
+    .fc-ctl button.rec{width:auto;padding:0 12px;font-size:14px;font-weight:700;background:var(--tint);color:var(--brand)}
+    .fc-ctl button.rec::before{display:none}
+    .fc-ctl input{flex:1;width:0;min-width:0;height:44px;padding:4px 8px;text-align:center;font-size:17px;border-radius:11px}
+    .fc-cashnote,.fc-tob{margin-top:4px;font-size:12px;color:var(--mute)}
     .fc-done .fc-pct,.fc-done .fc-left{color:var(--ok)}
     .fc-done .fc-bar i{background:var(--ok)}
     .fc-pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 4px}
@@ -44,9 +49,6 @@ const HubFact = (() => {
     .fc-pick button small{display:block;font-weight:500;font-size:12px;color:var(--mute)}
     .fc-pick button.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
     .fc-pick button.on small{color:inherit;opacity:.85}
-    .fc-cash{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;font-weight:500;color:var(--mute);flex-wrap:wrap}
-    .fc-cash input{width:130px;padding:8px;font-size:16px}
-    .fc-cash .btn{padding:9px 12px;font-size:14px}
     .fc-send{margin-top:16px}
     .fc-send .btn{font-size:17px;padding:16px}
     .fc-sub-msg{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--tint);border:1px solid var(--line);font-size:14px}
@@ -58,15 +60,6 @@ const HubFact = (() => {
     .fc-rem h3{margin:0 0 8px}
     .fc-rem .row{display:flex;gap:8px;margin-top:16px}
     .fc-rem .row .btn{flex:1}
-    @media (max-width:640px){
-      .fc-head{display:none}
-      .fc-row{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:8px}
-      .fc-row .fc-name{grid-column:1/-1}
-      .fc-ctl{grid-column:1/3;grid-row:3}
-      .fc-left{grid-column:3;grid-row:3}
-      .fc-row>.fc-plan::before{content:"План ";font-size:12px;color:var(--mute)}
-      .fc-row>.fc-fact::before{content:"Факт ";font-size:12px;color:var(--mute)}
-    }
   `;
   document.head.appendChild(style);
 
@@ -95,20 +88,26 @@ const HubFact = (() => {
       built = "";
       return;
     }
-    const rows = data.items.map(i => `<div class="fc-row" data-key="${esc(i.key)}">
-        <div class="fc-name">${esc(i.label)}<span class="fc-bar"><i></i></span>${i.key === "ctnott" ? `<div class="fc-tob mute"></div>` : ""}${data.shift === "08-00" && !NO_CASH.includes(i.key) ? `<div class="fc-cash"><span>${i.key === "ctnott" ? "Тютюн з каси:" : "З каси:"}</span>
-          <input inputmode="decimal" data-cash placeholder="з початку доби" aria-label="${i.key === "ctnott" ? "Тютюн" : "З каси"} з початку доби: ${esc(i.label)}" autocomplete="off">
-          <button type="button" class="btn sm alt" data-cashgo>Записати</button><span class="fc-cashnote"></span></div>` : ""}</div>
-        <span class="fc-pct"></span>
-        <span class="fc-num fc-plan">${esc(i.plan === "" || i.plan == null ? "—" : i.plan)}</span>
-        <b class="fc-num fc-fact"></b>
+    const rows = data.items.map(i => {
+      const cashRow = data.shift === "08-00" && !NO_CASH.includes(i.key);
+      const tob = i.key === "ctnott";
+      const label = cashRow ? (tob ? "тютюн: каса" : "каса") : (tob ? "тютюн" : "1");
+      return `<div class="fc-row${cashRow ? " fc-cashrow" : ""}" data-key="${esc(i.key)}">
+        <div class="fc-top">
+          <div class="fc-name">${esc(i.label)} <span class="fc-pct"></span></div>
+          <div class="fc-nums"><span class="fc-plan">${esc(i.plan === "" || i.plan == null ? "—" : i.plan)}</span><b class="fc-fact"></b><span class="fc-left"></span></div>
+        </div>
+        <span class="fc-bar"><i></i></span>
+        ${tob ? `<div class="fc-tob mute"></div>` : ""}
         <div class="fc-ctl">
           <button type="button" class="minus" data-sign="-1" aria-label="Відняти">−</button>
-          <input inputmode="decimal" placeholder="${i.key === "ctnott" ? "тютюн" : "1"}" aria-label="Скільки${i.key === "ctnott" ? " тютюну" : ""}: ${esc(i.label)}" autocomplete="off">
+          <input inputmode="decimal" ${cashRow ? "data-cash" : ""} placeholder="${label}" aria-label="${cashRow ? (tob ? "Тютюн з початку доби" : "З каси з початку доби") : (tob ? "Скільки тютюну" : "Скільки")}: ${esc(i.label)}" autocomplete="off">
+          ${cashRow ? `<button type="button" class="rec" data-cashgo>Записати</button>` : ""}
           <button type="button" data-sign="1" aria-label="Додати">+</button>
         </div>
-        <span class="fc-left"></span>
-      </div>`).join("");
+        ${cashRow ? `<div class="fc-cashnote"></div>` : ""}
+      </div>`;
+    }).join("");
 
     el.innerHTML = `<div class="card">
       <h2>План на зміну ${esc(data.shift)}</h2>
@@ -116,7 +115,6 @@ const HubFact = (() => {
       <div class="mute">${esc(data.date)} <span class="fc-state"></span></div>
       <div class="err fc-error" role="alert"></div>
       ${data.error ? `<div class="mute">${esc(data.error)}</div>` : `
-        <div class="fc-row fc-head"><span class="fc-name">Показник</span><span>%</span><span>План</span><span>Факт</span><span>Додати / відняти</span><span>Залишилось</span></div>
         ${rows}
         <div class="fc-send"><div class="mute fc-sentinfo" style="margin-bottom:8px"></div>
           <button type="button" class="btn" data-submit>Надіслати звіт у групу й записати в базу</button>
@@ -150,13 +148,15 @@ const HubFact = (() => {
       row.querySelector(".fc-left").innerHTML = left === null ? "—"
         : left > 0 ? `${show(left)}<small>залишилось</small>`
         : `✓<small>${left < 0 ? "понад план " + show(-left) : "виконано"}</small>`;
+      row.querySelector(".fc-left").classList.toggle("fc-ok", left === null || left <= 0);
     });
     el.querySelectorAll(".fc-pick button").forEach(b => b.classList.toggle("on", b.dataset.date === data.date && b.dataset.shift === data.shift));
     if (data.shift === "08-00" && data.base) {
       el.querySelectorAll(".fc-row[data-key]").forEach(row => {
         const note = row.querySelector(".fc-cashnote");
         const baseVal = row.dataset.key === "ctnott" ? data.base.tobacco : data.base[row.dataset.key];
-        if (note) note.textContent = "− за 00-08: " + show(baseVal || 0);
+        const itx = items[row.dataset.key];
+        if (note && itx) note.textContent = "каса зараз: " + show(round(total(itx) + (baseVal || 0))) + " · ніч: " + show(baseVal || 0);
       });
     }
     const info = el.querySelector(".fc-sentinfo");
