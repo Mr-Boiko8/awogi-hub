@@ -482,15 +482,22 @@ const CHIPS = [["active", "Активні"], ["expired", "Протермінов
   const grp = it => it.wo ? 3 : it.days === null ? 1 : it.days < 0 ? 2 : 0;
 const GROUP_TITLE = ["Діючі, найближчий термін зверху", "Без дати", "Протерміновані", "Списані"];
 
-  function order(a, b) {
-    const ga = grp(a.it), gb = grp(b.it);
-    if (ga !== gb) return ga - gb;
-
-    const byName = a.it.name.localeCompare(b.it.name, "uk");
-    if (ga === 2) return b.it.days - a.it.days || byName;
-    if (ga === 0) return a.it.days - b.it.days || byName;
-    return byName;
+function order(a, b) {
+  // У списку «Протерміновані» статус списання
+  // не впливає на місце товару.
+  if (lfilter === "expired") {
+    return b.it.days - a.it.days ||
+      a.it.name.localeCompare(b.it.name, "uk");
   }
+
+  const ga = grp(a.it), gb = grp(b.it);
+  if (ga !== gb) return ga - gb;
+
+  const byName = a.it.name.localeCompare(b.it.name, "uk");
+  if (ga === 2) return b.it.days - a.it.days || byName;
+  if (ga === 0) return a.it.days - b.it.days || byName;
+  return byName;
+}
 
   function dayInfo(it) {
     if (it.wo) return { t: "списано", c: "wo" };
