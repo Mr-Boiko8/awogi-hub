@@ -219,7 +219,7 @@ const HubKlc = (() => {
     let bottom = "";
     if (manager) {
       const st = reportState(s);
-      bottom = `<button class="kl-btn main wide" data-act="send" ${busy || !recCount(s) ? "disabled" : ""}>${busy ? "Надсилаю…" : st === "none" ? "Надіслати звіт" : "Надіслати звіт ще раз"}</button>`;
+      bottom = `<button class="kl-btn main wide${busy ? " is-busy" : ""}" data-act="send" ${busy || !recCount(s) ? "disabled" : ""}>${busy ? "Надсилаю…" : st === "none" ? "Надіслати звіт" : "Надіслати звіт ще раз"}</button>`;
       if (st === "sent") bottom += `<p class="mute">Звіт уже надіслано.</p>`;
       if (st === "changed") bottom += `<p class="mute" style="color:var(--warn)">Після відправки були зміни — надішліть звіт ще раз, щоб у групі були свіжі дані.</p>`;
       if (confirmAsk) {
@@ -258,7 +258,7 @@ const HubKlc = (() => {
       <div class="kl-block"><h2>Примітка (необов’язково)</h2></div>
       <textarea class="kl-note" data-act="note" maxlength="1000">${esc(d.note)}</textarea>
       <div class="kl-bar"><div class="sc" id="klScore">${scoreText(d, sc)}</div>
-        <button class="kl-btn main" data-act="save" ${busy ? "disabled" : ""}>${busy ? "Зберігаю…" : "Зберегти"}</button></div>`;
+        <button class="kl-btn main${busy ? " is-busy" : ""}" data-act="save" ${busy ? "disabled" : ""}>${busy ? "Зберігаю…" : "Зберегти"}</button></div>`;
   }
 
   function renderDetail() {
@@ -363,6 +363,7 @@ const HubKlc = (() => {
     const s = findSession(view.op, view.day);
     busy = true; confirmAsk = ""; notice = ""; render();
     const my = version;
+    const closeWait = typeof HubFx !== "undefined" && HubFx.overlay ? HubFx.overlay("Надсилаю звіт…") : null;
     try {
       const r = await call("send", { operator: s.operator, day: s.day, force: !!force });
       if (my !== version) return;
@@ -385,7 +386,7 @@ const HubKlc = (() => {
     } catch (e) {
       if (my !== version) return;
       notice = "⚠ Не надіслано: " + e.message;
-    } finally { busy = false; }
+    } finally { busy = false; if (closeWait) closeWait(); }
     if (my === version) render();
   }
 
