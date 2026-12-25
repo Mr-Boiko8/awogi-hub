@@ -1,388 +1,149 @@
-
-/* notifications.js — сповіщення Awogi HUB */
+/* notifications.js — центр сповіщень Awogi HUB. Залежить від api(), esc(), openTab(). */
 window.HubNotifications = (function () {
   "use strict";
+  let root = null, items = [], unread = 0, opened = false, busy = false, timer = null;
+  const q = s => root && root.querySelector(s);
+  const icon = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M10 20h4"/></svg>';
 
-  const API = window.HUB_API || "";
-  const REFRESH_INTERVAL = 60000;
-
-  let root = null;
-  let mounted = false;
-  let refreshTimer = null;
-  let notifications = [];
-  let unreadCount = 0;
-  let loading = false;
-
-  const $ = (selector, parent = document) =>
-    parent.querySelector(selector);
-
-  function escapeHtml(value) {
-    return String(value ?? "").replace(/[&<>"']/g, function (char) {
-      return {
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;"
-      }[char];
-    });
-  }
-
-  function getUser() {
-    return (
-      window.currentUser ||
-      window.HUB_USER ||
-      window.user ||
-      {}
-    );
-  }
-
-  function getToken() {
-    const user = getUser();
-    return user.token || user.sessionToken || "";
-  }
-
-  function getApiUrl() {
-    return (
-      window.API_URL ||
-      window.SCRIPT_URL ||
-      window.WEB_APP_URL ||
-      API ||
-      ""
-    );
-  }
-
-  async function request(action, data = {}) {
-    const url = getApiUrl();
-
-    if (!url) {
-      throw new Error("Не знайдено адресу API Google Apps Script.");
-    }
-
-    const payload = {
-      action: action,
-      ...data
-    };
-
-    const token = getToken();
-    if (token) payload.token = token;
-
-    const response = await fetch(url, {
-      method: "POST",
-      redirect: "follow",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8"
-      },
-      body: JSON.stringify(payload)
-    });
-
-    if (!response.ok) {
-      throw new Error("Помилка з'єднання із сервером.");
-    }
-
-    const result = await response.json();
-
-    if (result && result.success === false) {
-      throw new Error(result.error || result.message || "Помилка API.");
-    }
-
-    return result;
-  }
-
-  function buttonHtml() {
-    return `
-      <button class="hn-bell" type="button" data-notif-open="1"
-        aria-label="Сповіщення" title="Сповіщення">
-        <span class="hn-bell-icon">🔔</span>
-        <span class="hn-badge" id="notifBadge" style="display:none">0</span>
-      </button>
-    `;
-  }
-
-  function updateBadge() {
-    const badge = $("#notifBadge");
-    if (!badge) return;
-
-    badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
-    badge.style.display = unreadCount > 0 ? "flex" : "none";
+  function badge() {
+    const b = document.getElementById("notifBadge");
+    if (!b) return;
+    b.textContent = unread > 99 ? "99+" : String(unread);
+    b.style.display = unread ? "inline-flex" : "none";
   }
 
   async function refreshBadge() {
     try {
-      const result = await request("notificationsList");
-
-      notifications = Array.isArray(result.notifications)
-        ? result.notifications
-        : Array.isArray(result.items)
-          ? result.items
-          : [];
-
-      unreadCount = Number(
-        result.unreadCount ??
-        result.unread ??
-        notifications.filter(item => !item.read && !item.isRead).length
-      );
-
-      updateBadge();
-      renderList();
-    } catch (error) {
-      console.error("HubNotifications:", error);
-    }
+      const r = await api("notificationsList");
+      unread = Number(r && r.unread) || 0;
+      badge();
+      return r;
+    } catch (e) { return null; }
   }
 
-  function formatDate(value) {
-    if (!value) return "";
-
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-
-    return date.toLocaleString("uk-UA", {
-      day: "2-digit",
-      month: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit"
-    });
+  function formatItem(n) {
+    return `<button type="button" class="hn-item${n.unread ? " unread" : ""}" data-notif-id="${esc(n.id)}">
+      <span class="hn-dot"></span><span class="hn-copy"><b>${esc(n.title)}</b><span>${esc(n.body)}</span><small>${esc(n.created)}</small></span>
+    </button>`;
   }
 
-  function notificationHtml(item, index) {
-    const id = item.id ?? item.notificationId ?? index;
-    const title = item.title || item.subject || "Сповіщення";
-    const message = item.message || item.text || item.body || "";
-    const date = formatDate(item.createdAt || item.date || item.timestamp);
-    const isRead = Boolean(item.read || item.isRead);
-
-    return `
-      <button class="hn-item ${isRead ? "is-read" : "is-unread"}"
-        type="button" data-notif-item="${escapeHtml(id)}"
-        data-notif-index="${index}">
-        <span class="hn-item-dot"></span>
-        <span class="hn-item-content">
-          <strong>${escapeHtml(title)}</strong>
-          <span>${escapeHtml(message)}</span>
-          <small>${escapeHtml(date)}</small>
-        </span>
-      </button>
-    `;
+  function render() {
+    if (!root || !opened) return;
+    root.innerHTML = `<div class="hn-backdrop" data-hn-close="1"></div>
+      <section class="hn-panel" role="dialog" aria-modal="true" aria-label="Сповіщення">
+        <header class="hn-head"><div><h2>Сповіщення</h2><small>Історія за останні 30 днів</small></div>
+          <button type="button" class="hn-close" data-hn-close="1" aria-label="Закрити">×</button></header>
+        <div class="hn-actions"><span>${unread ? unread + " непрочитаних" : "Усе переглянуто"}</span>
+          ${unread ? '<button type="button" data-hn-readall="1">Позначити всі прочитаними</button>' : ""}</div>
+        <div class="hn-list">${busy ? '<div class="hn-empty">Завантаження…</div>' : items.length ? items.map(formatItem).join("") : '<div class="hn-empty">Поки немає сповіщень</div>'}</div>
+      </section>`;
   }
 
-  function renderList() {
-    if (!root) return;
-
-    const list = $("#hn-list", root);
-    const count = $("#hn-count", root);
-    const empty = $("#hn-empty", root);
-
-    if (!list) return;
-
-    if (count) {
-      count.textContent = unreadCount
-        ? `Непрочитаних: ${unreadCount}`
-        : "Усі сповіщення прочитані";
-    }
-
-    if (!notifications.length) {
-      list.innerHTML = "";
-      if (empty) empty.style.display = "block";
-      return;
-    }
-
-    if (empty) empty.style.display = "none";
-
-    list.innerHTML = notifications
-      .map(notificationHtml)
-      .join("");
-  }
-
-  function openPanel() {
-    if (!root) return;
-
-    const panel = $("#hn-panel", root);
-    if (!panel) return;
-
-    panel.classList.add("hn-visible");
-    panel.setAttribute("aria-hidden", "false");
-
-    refreshBadge();
-  }
-
-  function closePanel() {
-    if (!root) return;
-
-    const panel = $("#hn-panel", root);
-    if (!panel) return;
-
-    panel.classList.remove("hn-visible");
-    panel.setAttribute("aria-hidden", "true");
-  }
-
-  async function markRead(id) {
+  async function load() {
+    busy = true; render();
     try {
-      await request("notificationRead", { id: id });
-      await refreshBadge();
-    } catch (error) {
-      console.error("Не вдалося позначити сповіщення прочитаним:", error);
-    }
+      const r = await api("notificationsList");
+      items = Array.isArray(r.items) ? r.items : [];
+      unread = Number(r.unread) || 0;
+    } catch (e) { items = []; }
+    busy = false; badge(); render();
   }
 
-  async function markAllRead() {
-    try {
-      await request("notificationReadAll");
-      await refreshBadge();
-    } catch (error) {
-      console.error("Не вдалося позначити всі сповіщення прочитаними:", error);
-    }
+  async function open() {
+    if (!root) return;
+    opened = true; render(); await load();
+    document.body.style.overflow = "hidden";
   }
 
-  function navigate(item) {
-    closePanel();
+  function close() {
+    opened = false;
+    if (root) root.innerHTML = "";
+    document.body.style.overflow = "";
+  }
 
+  function navigate(target) {
+    target = target || { module: "home" };
+    const mod = target.module || "home";
+    if (mod === "st") {
+      openTab("st");
+      setTimeout(() => {
+        if (target.view === "today" && window.HubST) HubST.openToday();
+        else if (target.view === "discount" && window.HubST) HubST.openDiscounts();
+      }, 80);
+    } else if (mod === "tasks") {
+      openTab("tasks");
+      setTimeout(() => { if (window.HubTasks && target.id) HubTasks.openTask(target.id); }, 100);
+    } else if (mod === "team") {
+      openTab("team");
+      setTimeout(() => { if (window.HubTeam && target.name) HubTeam.openPerson(target.name); }, 150);
+    } else if (mod === "home") openTab("home");
+    else openTab(mod);
+  }
+
+  async function select(id) {
+    const item = items.find(x => String(x.id) === String(id));
     if (!item) return;
-
-    const target = item.url || item.link || item.target || "";
-    const tab = item.tab || item.section || "";
-
-    if (target && /^https?:\/\//i.test(target)) {
-      window.open(target, "_blank", "noopener");
-      return;
-    }
-
-    if (tab) {
-      const tabButton =
-        document.querySelector(`[data-tab="${CSS.escape(tab)}"]`) ||
-        document.getElementById("nav-" + tab);
-
-      if (tabButton) {
-        tabButton.click();
-        return;
-      }
-
-      if (typeof window.show === "function") {
-        window.show(tab);
-      }
-    }
+    try { if (item.unread) await api("notificationRead", { id: id }); } catch (e) {}
+    close();
+    await refreshBadge();
+    navigate(item.target);
   }
 
-  async function handleItemClick(event) {
-    const button = event.target.closest("[data-notif-item]");
-    if (!button) return;
-
-    const index = Number(button.dataset.notifIndex);
-    const item = notifications[index];
-
-    if (!item) return;
-
-    const id = item.id ?? item.notificationId ?? index;
-    const isRead = Boolean(item.read || item.isRead);
-
-    if (!isRead) {
-      await markRead(id);
-    }
-
-    navigate(item);
+  async function readAll() {
+    if (busy || !unread) return;
+    busy = true; render();
+    try { await api("notificationReadAll"); } catch (e) {}
+    items = items.map(x => Object.assign({}, x, { unread: false }));
+    unread = 0; busy = false; badge(); render();
   }
 
-  function handleClick(event) {
-    if (event.target.closest("[data-notif-open]")) {
-      openPanel();
-      return;
-    }
-
-    if (event.target.closest("[data-notif-close]")) {
-      closePanel();
-      return;
-    }
-
-    if (event.target.closest("[data-notif-read-all]")) {
-      markAllRead();
-      return;
-    }
-
-    if (event.target.closest("[data-notif-item]")) {
-      handleItemClick(event);
-      return;
-    }
-
-    if (
-      root &&
-      !event.target.closest(".hn-panel") &&
-      !event.target.closest("[data-notif-open]")
-    ) {
-      closePanel();
-    }
-  }
-
-  function mount(container) {
-    if (!container) return;
-
-    root = container;
-
-    if (!mounted) {
-      root.innerHTML = `
-        <div class="hn-panel" id="hn-panel" aria-hidden="true">
-          <div class="hn-header">
-            <div>
-              <strong>Сповіщення</strong>
-              <small id="hn-count">Завантаження...</small>
-            </div>
-            <button type="button" class="hn-close"
-              data-notif-close="1" aria-label="Закрити">×</button>
-          </div>
-
-          <div class="hn-actions">
-            <button type="button" data-notif-read-all="1">
-              Позначити всі прочитаними
-            </button>
-          </div>
-
-          <div class="hn-list" id="hn-list"></div>
-          <div class="hn-empty" id="hn-empty" style="display:none">
-            Наразі сповіщень немає
-          </div>
-        </div>
-      `;
-
-      document.addEventListener("click", handleClick);
-      mounted = true;
-    }
-
-    refreshBadge();
-
-    if (refreshTimer) clearInterval(refreshTimer);
-
-    refreshTimer = setInterval(function () {
-      if (document.visibilityState === "visible") {
-        refreshBadge();
-      }
-    }, REFRESH_INTERVAL);
-  }
-
-  function reset() {
-    notifications = [];
-    unreadCount = 0;
-    updateBadge();
-    closePanel();
-
-    if (refreshTimer) {
-      clearInterval(refreshTimer);
-      refreshTimer = null;
-    }
+  function handleClick(e) {
+    const openBtn = e.target.closest("[data-notif-open]");
+    if (openBtn) { e.preventDefault(); open(); return; }
+    if (!root || !opened) return;
+    if (e.target.closest("[data-hn-close]")) { close(); return; }
+    const all = e.target.closest("[data-hn-readall]");
+    if (all) { readAll(); return; }
+    const item = e.target.closest("[data-notif-id]");
+    if (item) select(item.dataset.notifId);
   }
 
   function handleDeepLink() {
-    const params = new URLSearchParams(window.location.search);
-    const notificationId = params.get("notification");
-
-    if (!notificationId) return;
-
-    openPanel();
+    let raw = "";
+    try { raw = new URLSearchParams(location.search).get("hubOpen") || ""; } catch (e) {}
+    if (!raw) return;
+    try {
+      const target = JSON.parse(raw);
+      const clean = location.pathname + location.hash;
+      history.replaceState(null, "", clean);
+      navigate(target);
+    } catch (e) { console.warn("Некоректне посилання сповіщення", e); }
   }
 
-  return {
-    mount,
-    reset,
-    buttonHtml,
-    refreshBadge,
-    handleDeepLink,
-    navigate
-  };
+  function onVisibility() { if (!document.hidden) refreshBadge(); }
+
+  function mount(el) {
+    root = el || document.getElementById("notification-root");
+    if (!root) return;
+    document.removeEventListener("click", handleClick);
+    document.addEventListener("click", handleClick);
+    refreshBadge();
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => { if (!document.hidden) refreshBadge(); }, 60000);
+    document.removeEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", onVisibility);
+  }
+
+  function reset() {
+    close(); root = null; items = []; unread = 0; busy = false;
+    if (timer) clearInterval(timer); timer = null; badge();
+    document.removeEventListener("click", handleClick);
+    document.removeEventListener("visibilitychange", onVisibility);
+  }
+
+  function buttonHtml() {
+    return `<button type="button" class="hn-bell" data-notif-open="1" aria-label="Сповіщення" title="Сповіщення">${icon}<span id="notifBadge" class="hn-badge" style="display:none"></span></button>`;
+  }
+
+  return { mount, reset, buttonHtml, refreshBadge, handleDeepLink, navigate };
 })();
