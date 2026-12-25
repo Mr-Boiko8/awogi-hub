@@ -27,6 +27,8 @@ const HubFact = (() => {
     .fc-plan::before{content:"план ";font-size:12px}
     .fc-fact{font-size:20px;color:var(--ink)}
     .fc-fact::before{content:"факт ";font-size:12px;font-weight:500;color:var(--mute)}
+    .fc-fact.fc-saving::after{content:"";display:inline-block;width:7px;height:7px;margin-left:5px;border-radius:50%;background:var(--brand);vertical-align:middle;animation:fc-pulse .8s ease-in-out infinite alternate}
+    @keyframes fc-pulse{from{opacity:.25;transform:scale(.7)}to{opacity:1;transform:scale(1)}}
     .fc-left{font-weight:700;color:var(--ink)}
     .fc-left small{display:none}
     .fc-left:not(.fc-ok)::before{content:"ще ";font-size:12px;font-weight:500;color:var(--mute)}
@@ -145,6 +147,7 @@ const HubFact = (() => {
       row.querySelector(".fc-pct").textContent = percent === null ? "—" : percent + "%";
       row.querySelector(".fc-bar i").style.width = Math.min(100, percent || 0) + "%";
       row.querySelector(".fc-fact").textContent = show(fact);
+      row.querySelector(".fc-fact").classList.toggle("fc-saving", !!(it.sending || it.pending));
       row.querySelector(".fc-left").innerHTML = left === null ? "—"
         : left > 0 ? `${show(left)}<small>залишилось</small>`
         : `✓<small>${left < 0 ? "понад план " + show(-left) : "виконано"}</small>`;
@@ -164,7 +167,7 @@ const HubFact = (() => {
     const info = el.querySelector(".fc-sentinfo");
     if (info) info.textContent = data.sent ? `Записано в базу ${data.sent.at} · ${data.sent.by} (за зміну ${data.shift})` : "Звіт за цю зміну ще не надсилався.";
     const btn = el.querySelector("[data-submit]");
-    if (btn) { btn.disabled = submitting; btn.textContent = submitting ? "Надсилаю…" : data.sent ? "Надіслати звіт ще раз" : "Надіслати звіт у групу й записати в базу"; }
+    if (btn) { btn.disabled = submitting; btn.classList.toggle("is-busy", submitting); btn.textContent = submitting ? "Надсилаю…" : data.sent ? "Надіслати звіт ще раз" : "Надіслати звіт у групу й записати в базу"; }
     const box = el.querySelector(".fc-subbox");
     if (box) {
       box.innerHTML = !subState ? "" : subState.kind === "ask"
@@ -253,6 +256,8 @@ const HubFact = (() => {
     }
   }
 
+  const FX = () => (typeof HubFx !== "undefined" && HubFx.busy ? HubFx : null);
+
   // ---------- «З каси» (08-00): факт зміни = сума з початку доби − факт 00-08 ----------
   async function cash(row) {
     const key = row.dataset.key, it = items[key], input = row.querySelector("[data-cash]");
@@ -263,20 +268,28 @@ const HubFact = (() => {
     if (target < 0) { saveError = `«${isTob(it) ? "Тютюн" : it.label}»: сума з каси менша за факт 00-08 (${show(base)}).`; return update(); }
     saveError = ""; clearTimeout(it.timer); it.pending = 0;
     const my = version, shift = { date: data.date, shift: data.shift };
+    const btn = row.querySelector("[data-cashgo]"), fx = FX();
+    if (fx) fx.busy(btn, true);
+    let good = false;
     try {
       const r = await api("factAdd", { date: shift.date, shift: shift.shift, key: apiKey(key), set: target });
       if (my !== version) return;
       if (r.stale) { saveError = "Ця зміна вже недоступна."; return update(); }
       if (isTob(it)) it.tob = r.fact; else it.fact = r.fact; it.saved = ++saves; input.value = "";
+      good = true;
       update();
     } catch (e) { if (my === version) { saveError = e.message; update(); } }
+    finally { if (fx) { fx.busy(btn, false); fx.flash(btn, good); } }
   }
 
   // ---------- Надіслати звіт ----------
   async function submit(replace) {
     if (submitting || !data) return;
     submitting = true; subState = null; update();
-    const my = version;
+    const my = version, fx = FX();
+    const closeWait = fx ? fx.overlay("Надсилаю звіт…") : null;
+    const sbtn = el.querySelector("[data-submit]");
+    if (fx) fx.busy(sbtn, true);
     try {
       await flush();
       const r = await api("factSubmit", { date: data.date, shift: data.shift, replace: replace === true });
@@ -294,7 +307,7 @@ const HubFact = (() => {
       if (my !== version) return;
       subState = { kind: "warn", text: "Не вдалося надіслати: " + e.message };
       fxEvent("error");
-    } finally { submitting = false; }
+    } finally { submitting = false; if (closeWait) closeWait(); }
     update();
     refresh();
   }
