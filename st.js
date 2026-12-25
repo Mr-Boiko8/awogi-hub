@@ -343,6 +343,7 @@ window.HubST = (function () {
     <button class="stl-fab" data-go="add" aria-label="Додати товар">${ICON_PLUS}<span>Додати</span></button>`;
 
   let items = null, todayItems = null, todayCanCheck = false, lfilter = "active", lquery = "", hist = null;
+  let todayDraft = new Map(), todayBusyId = "", todayBusyResult = "", todaySubmitting = false, todayRetryTelegram = false;
   let recentlyWritten = new Set();
 
   (function listCss() {
@@ -380,6 +381,13 @@ window.HubST = (function () {
       .stl-absent-done{font-size:12px;font-weight:800;color:var(--warn);white-space:nowrap}
       .stl-absent-by{font-size:11px;color:var(--mute);white-space:nowrap}
       .stl-today{align-items:center}.stl-today .stl-side{gap:6px}.stl-today .stl-wo,.stl-today .stl-absent{min-width:92px;padding:7px 10px}
+      .stl-spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:stSpin .65s linear infinite;margin-right:5px}
+      @keyframes stSpin{to{transform:rotate(360deg)}}
+      .stl-today-selected{font-size:12px;font-weight:800;color:var(--ok);text-align:right;white-space:nowrap}
+      .stl-today-submit{width:100%;margin:0 0 10px;padding:12px 16px;border:0;border-radius:12px;background:var(--brand);color:var(--brand-ink);font-size:14px;font-weight:800}
+      .stl-today-submit:disabled{opacity:.48}
+      .stl-today-retry{width:100%;margin:0 0 10px;padding:10px 14px;border:1px solid var(--warn);border-radius:12px;background:transparent;color:var(--warn);font-weight:800}
+      .stl-today-progress{font-size:12px;color:var(--mute);margin:0 0 8px;text-align:center}
       .stl-h{padding:10px 0 2px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
       .stl-fab{position:fixed;right:16px;bottom:24px;z-index:15;display:flex;align-items:center;gap:8px;border:0;border-radius:99px;padding:13px 20px 13px 16px;font-weight:800;font-size:15px;background:var(--brand);color:var(--brand-ink);box-shadow:0 8px 22px rgba(13,127,102,.38),0 2px 6px rgba(20,40,70,.2);-webkit-tap-highlight-color:transparent}
       .stl-fab:active{transform:scale(.97)}
@@ -607,9 +615,18 @@ function woPart(it, i) {
       const shownToday = (todayItems || []).filter(it =>
         !w || it.name.toLocaleLowerCase("uk").includes(w) || String(it.code || "").toLowerCase().includes(w)
       );
-      q("stRows").innerHTML = shownToday.length
+      const draftCount = todayItems ? todayItems.filter(it => todayDraft.has(String(it.recordId))).length : 0;
+      const totalCount = todayItems ? todayItems.length : 0;
+      const allMarked = totalCount > 0 && draftCount === totalCount;
+      const retry = todayRetryTelegram
+        ? `<button class="stl-today-retry" data-today-retry>↻ Повторити надсилання звіту в групу</button>` : "";
+      const submit = todayCanCheck && totalCount
+        ? `<div class="stl-today-progress">Позначено ${draftCount} із ${totalCount}</div>
+           <button class="stl-today-submit" data-today-submit ${(!allMarked || todaySubmitting) ? "disabled" : ""}>${todaySubmitting ? '<span class="stl-spin"></span>Відправляю звіт…' : 'Відправити звіт у групу та записати дані'}</button>`
+        : "";
+      q("stRows").innerHTML = retry + submit + (shownToday.length
         ? shownToday.map((it, i) => todayRowHtml(it, i)).join("")
-        : `<div class="mute" style="padding:16px 0">${todayItems ? "Усі товари перевірені. Дякуємо!" : "Завантаження…"}</div>`;
+        : `<div class="mute" style="padding:16px 0">${todayItems ? "Усі товари перевірені. Дякуємо!" : "Завантаження…"}</div>`);
       return;
     }
 
@@ -640,25 +657,36 @@ function woPart(it, i) {
   }
 
   function todayRowHtml(it, i) {
+    const key = String(it.recordId);
+    const selected = todayDraft.get(key);
+    const busy = todayBusyId === key;
+    const spinnerYes = busy && todayBusyResult === "Є" ? '<span class="stl-spin"></span>' : '';
+    const spinnerAbsent = busy && todayBusyResult === "Відсутній" ? '<span class="stl-spin"></span>' : '';
+    const actions = todayCanCheck ? `<div class="stl-side">
+      <button class="stl-wo" data-today-yes="${i}" ${busy || todaySubmitting ? "disabled" : ""}>${busy && todayBusyResult === "Є" ? spinnerYes : (selected && selected.result === "Є" ? "✓ " : "") }Є</button>
+      <button class="stl-absent" data-today-absent="${i}" ${busy || todaySubmitting ? "disabled" : ""}>${busy && todayBusyResult === "Відсутній" ? spinnerAbsent : (selected && selected.result === "Відсутній" ? "✓ " : "") }Відсутній</button>
+      ${selected ? `<span class="stl-today-selected">${selected.result === "Є" ? "Є · " + esc(selected.actualQty) + " шт." : "Відсутній"} · позначено</span>` : ""}
+    </div>` : "";
     return `<div class="stl stl-today">
       <div class="stl-main"><b>${esc(it.name)}</b>
         <div class="stl-sub">${it.code ? esc(it.code) + " · " : ""}Облік: ${esc(it.qty)} шт. · Термін: ${dmy(it.date)}</div>
         ${it.wo ? '<div class="stl-hint off">Раніше позначено як списаний</div>' : ""}
         ${it.absent ? '<div class="stl-hint off">Раніше позначено як відсутній</div>' : ""}
-      </div>
-      ${todayCanCheck ? `<div class="stl-side"><button class="stl-wo" data-today-yes="${i}">Є</button>
-        <button class="stl-absent" data-today-absent="${i}">Відсутній</button></div>` : ""}
+      </div>${actions}
     </div>`;
   }
 
   async function loadToday() {
     todayItems = null;
     todayCanCheck = false;
+    todayDraft = new Map();
+    todayBusyId = "";
     renderList();
     try {
       const result = await api("stTodayList");
       todayItems = Array.isArray(result) ? result : (Array.isArray(result.items) ? result.items : []);
       todayCanCheck = !!(result && result.canCheck);
+      todayRetryTelegram = !!(result && result.retryTelegram);
       if (window.updateSTBadge) updateSTBadge(todayItems.length, todayCanCheck);
       if (!todayCanCheck && window.ME && ME.role === "оператор") lmsg("Перегляд доступний, але позначати товари можна лише під час своєї зміни та до 08:30 після нічної зміни.", true);
       renderList();
@@ -672,23 +700,72 @@ function woPart(it, i) {
 
   async function checkToday(index, result) {
     const it = todayItems && todayItems[index];
-    if (!it || writing) return;
+    if (!it || !todayCanCheck || todaySubmitting) return;
     let actualQty = 0;
     if (result === "Є") {
       const raw = prompt(`Фактична кількість товару «${it.name}»?`, String(it.qty));
       if (raw === null) return;
       actualQty = Number(String(raw).replace(",", "."));
-      if (!Number.isFinite(actualQty) || actualQty <= 0) return lmsg("Вкажіть фактичну кількість більше нуля", true);
-    } else if (!confirm(`Підтвердити, що товар «${it.name}» фактично відсутній?`)) return;
+      if (!Number.isFinite(actualQty) || actualQty <= 0 || actualQty > 100000) return lmsg("Вкажіть фактичну кількість більше нуля", true);
+    }
 
-    writing = true;
+    const key = String(it.recordId);
+    todayBusyId = key;
+    todayBusyResult = result;
+    renderList();
+    // Короткий локальний стан завантаження: жодного запиту до таблиці на кожне натискання.
+    await new Promise(resolve => setTimeout(resolve, 180));
+    todayDraft.set(key, { recordId: it.recordId, result: result, actualQty: actualQty });
+    todayBusyId = "";
+    todayBusyResult = "";
+    lmsg(`Позначено: ${it.name} — ${result === "Є" ? actualQty + " шт." : "відсутній"}. Після перевірки всіх товарів натисніть «Відправити звіт».`, false);
+    renderList();
+  }
+
+  async function submitToday() {
+    if (todaySubmitting || !todayItems || !todayItems.length) return;
+    const checks = todayItems.map(it => todayDraft.get(String(it.recordId))).filter(Boolean);
+    if (checks.length !== todayItems.length) {
+      return lmsg(`Ще потрібно перевірити ${todayItems.length - checks.length} товар(ів).`, true);
+    }
+    todaySubmitting = true;
+    renderList();
     try {
-      await api("stTodayCheck", { recordId: it.recordId, result: result, actualQty: actualQty });
-      lmsg(`Перевірку збережено: ${it.name} — ${result === "Є" ? actualQty + " шт." : "відсутній"}.`, false);
+      const result = await api("stTodaySubmit", { checks: checks });
+      todaySubmitting = false;
+      todayDraft = new Map();
+      todayRetryTelegram = !(result && result.telegram && result.telegram.ok);
+      if (todayRetryTelegram) {
+        lmsg("Дані записано в таблицю, але Telegram не підтвердив відправлення. Можна повторити надсилання.", true);
+      } else {
+        lmsg(`Звіт відправлено в Telegram-групу. Записано товарів: ${result.count || checks.length}.`, false);
+      }
       await loadToday();
       if (window.HubNotifications) HubNotifications.refreshBadge();
-    } catch (e) { lmsg(e.message, true); }
-    writing = false;
+      renderList();
+    } catch (e) {
+      todaySubmitting = false;
+      renderList();
+      lmsg(e.message, true);
+    }
+  }
+
+  async function retryTodayTelegram() {
+    if (todaySubmitting) return;
+    todaySubmitting = true;
+    renderList();
+    try {
+      const result = await api("stTodayRetryTelegram", {});
+      todaySubmitting = false;
+      todayRetryTelegram = !(result && result.ok);
+      lmsg(todayRetryTelegram ? "Не вдалося відправити звіт у Telegram: " + ((result && result.error) || "невідома помилка") : "Звіт успішно відправлено в Telegram-групу.", todayRetryTelegram);
+      renderList();
+    } catch (e) {
+      todaySubmitting = false;
+      todayRetryTelegram = true;
+      renderList();
+      lmsg(e.message, true);
+    }
   }
 
   async function loadList() {
@@ -925,10 +1002,14 @@ function woPart(it, i) {
         q("stReload").onclick = loadList;
 
         root.addEventListener("click", e => {
-          const b = e.target.closest("[data-wo],[data-absent],[data-today-yes],[data-today-absent],[data-go],[data-lf],[data-hist]");
+          const b = e.target.closest("[data-wo],[data-absent],[data-today-yes],[data-today-absent],[data-today-submit],[data-today-retry],[data-go],[data-lf],[data-hist]");
           if (!b) return;
 
-          if (b.dataset.todayYes !== undefined) {
+          if (b.dataset.todaySubmit !== undefined) {
+            submitToday();
+          } else if (b.dataset.todayRetry !== undefined) {
+            retryTodayTelegram();
+          } else if (b.dataset.todayYes !== undefined) {
             checkToday(Number(b.dataset.todayYes), "Є");
           } else if (b.dataset.todayAbsent !== undefined) {
             checkToday(Number(b.dataset.todayAbsent), "Відсутній");
@@ -963,6 +1044,11 @@ function woPart(it, i) {
       items = null;
       todayItems = null;
       todayCanCheck = false;
+      todayDraft = new Map();
+      todayBusyId = "";
+      todayBusyResult = "";
+      todaySubmitting = false;
+      todayRetryTelegram = false;
       hist = null;
       lfilter = "active";
       lquery = "";
