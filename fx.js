@@ -213,5 +213,45 @@ const HubFx = (() => {
     };
   }
 
-  return { mount, confetti, haptic, sound, handle, _cfg: cfg };
+  // ---------- Індикатори роботи: спінер на кнопці, спалах результату, затемнення з колесом ----------
+  const st2 = document.createElement("style");
+  st2.textContent = `
+    .is-busy{position:relative;color:transparent!important;pointer-events:none}
+    .is-busy::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--brand);animation:fx-spin .7s linear infinite}
+    .btn.is-busy:not(.alt)::after,.kl-btn.main.is-busy::after{border-color:rgba(255,255,255,.35);border-top-color:#fff}
+    .fx-ok{animation:fx-okf .9s ease}
+    @keyframes fx-okf{0%,55%{background:var(--ok)!important;color:#fff!important;border-color:var(--ok)!important}100%{}}
+    .fx-err{animation:fx-shake .4s ease;box-shadow:0 0 0 2px var(--bad)}
+    @keyframes fx-shake{20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+    .fx-wait{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(10,18,28,.5);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+    .fx-wait>div{display:flex;flex-direction:column;align-items:center;gap:14px;padding:26px 30px;border-radius:22px;background:var(--card);color:var(--ink);box-shadow:var(--shadow);font-weight:700}
+    .fx-wait i{width:44px;height:44px;border-radius:50%;border:5px solid var(--line);border-top-color:var(--brand);animation:fx-spin .8s linear infinite}
+    @media (prefers-reduced-motion:reduce){.is-busy::after,.fx-wait i{animation-duration:2s}.fx-ok,.fx-err{animation:none}}
+  `;
+  document.head.appendChild(st2);
+
+  function busy(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle("is-busy", !!on);
+    if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
+  }
+  function flash(btn, good) {
+    if (!btn) return;
+    const c = good === false ? "fx-err" : "fx-ok";
+    btn.classList.remove("fx-ok", "fx-err"); void btn.offsetWidth; btn.classList.add(c);
+    setTimeout(() => btn.classList.remove(c), 950);
+  }
+  // Повертає функцію, що знімає затемнення. Само зникає за 90 с на випадок збою.
+  function overlay(text) {
+    const old = document.querySelector(".fx-wait"); if (old) old.remove();
+    const el = document.createElement("div");
+    el.className = "fx-wait"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite");
+    el.innerHTML = `<div><i></i><span></span></div>`;
+    el.querySelector("span").textContent = text || "Зачекайте…";
+    document.body.appendChild(el);
+    const t = setTimeout(() => el.remove(), 90000);
+    return () => { clearTimeout(t); el.remove(); };
+  }
+
+  return { mount, confetti, haptic, sound, handle, busy, flash, overlay, _cfg: cfg };
 })();
