@@ -194,7 +194,6 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
     <div id="tab-tasks" class="hidden"><div id="tasks-root"></div></div>
     <div id="tab-team" class="hidden"><div id="team-root"></div></div>
     <div id="tab-remind" class="hidden"><div id="remind-root"></div></div>
-    <div id="tab-reports" class="hidden"><div id="reports-root"></div></div>
     <div id="tab-users" class="hidden"><div id="users-root"></div></div>
     <div id="tab-kpi" class="hidden"><div id="kpi-root"></div></div>
   </main>
@@ -212,24 +211,23 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="users.js"></script>
 <script src="st.js?v=2"></script>
-<script src="reports.js"></script>
 <script src="tasks.js"></script>
 <script src="team.js?v=3"></script>
-<script src="fact.js?v=4"></script>
+<script src="fact.js?v=5"></script>
 <script src="factview.js?v=3"></script>
 <script src="chat.js?v=1"></script>
 <script src="klc.js?v=3"></script>
 <script src="haccp.js?v=2"></script>
 <script src="push.js?v=1"></script>
 <script src="remind.js?v=3"></script>
-<script src="kpi.js?v=3"></script>
+<script src="kpi.js?v=2"></script>
 <script src="fx.js?v=1"></script>
   <script src="version.js?v=1"></script>
 <script src="mhome.js?v=5"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const BASE_TABS = [["home","Головна"],["st","СТ"],["gh","ГХ"],["reports","Звіти"],["tasks","Завдання"],["remind","Нагадування"],["team","Команда"],["chat","Чат"],["kpi","KPI"]];
+const BASE_TABS = [["home","Головна"],["st","СТ"],["gh","ГХ"],["tasks","Завдання"],["remind","Нагадування"],["team","Команда"],["chat","Чат"],["kpi","KPI"]];
 let TABS = BASE_TABS;
 const KEY = "awogi_hub_token";
 // Телефон визначаємо за коротшою стороною екрана (поворот не впливає)
@@ -250,7 +248,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubTechCards.reset(); HubUsers.reset(); HubST.reset(); HubReports.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubRemind.reset(); HubKpi.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubTechCards.reset(); HubUsers.reset(); HubST.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubRemind.reset(); HubKpi.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -297,7 +295,6 @@ function openTab(id, hl) {
   if (id === "print") HubPrint.mount($("#print-root"));
   if (id === "users") HubUsers.mount($("#users-root"));
   if (id === "st") HubST.mount($("#st-root"));
-  if (id === "reports") HubReports.mount($("#reports-root"));
   if (id === "tasks") HubTasks.mount($("#tasks-root"));
   if (id === "team") HubTeam.mount($("#team-root"));
   if (id === "remind") HubRemind.mount($("#remind-root"));
@@ -316,7 +313,6 @@ function openTab(id, hl) {
     factHome();
     if ($("#home-tasks")) HubTasks.home($("#home-tasks"));
   }
-  if (id === "home" && !isMgr() && $("#home-rating")) HubKpi.home($("#home-rating"));
   HubTheme.enter(id === "print" ? "print" : id);
   window.scrollTo(0, 0);
 }
@@ -405,14 +401,16 @@ function renderHome(h, user) {
     </div>
     <div id="home-fact"></div>
     <div class="grid">
-      <div id="home-rating"></div>
+      ${user.role === "менеджер азс" ? "" : `<div class="card"><h2>Мій рейтинг</h2>
+        <div class="big">${esc(h.rating.place)} місце</div>
+        <div class="mute">${esc(h.rating.points)} балів · ${esc(h.rating.note)}</div></div>`}
       <div class="card"><h2>Мої завдання</h2><div id="home-tasks"></div></div>
     </div>
-    <div id="home-team"></div>`;
+    <div id="home-team"></div>
+    ${h.test && user.role !== "менеджер азс" ? '<p class="test">План і зміна реальні. Рейтинг поки тестовий.</p>' : ""}`;
   HubTeam.home($("#home-team"));
   factHome();
   HubTasks.home($("#home-tasks"));
-  HubKpi.home($("#home-rating"));
 }
 
 async function enter() {
