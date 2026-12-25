@@ -358,6 +358,9 @@ const HubHaccp = (function () {
     const err = box.querySelector("#hx-err");
     err.textContent = "";
     btn.disabled = true; btn.textContent = "Надсилаю…";
+    const fxOk = typeof HubFx !== "undefined" && HubFx.overlay;
+    const closeWait = fxOk ? HubFx.overlay("Надсилаю перевірку…") : null;
+    if (fxOk) HubFx.busy(btn, true);
     try {
       const r = await call("submit", { rid: draft.rid, day: draft.day, scores: draft.scores, comments: draft.comments });
       clearDraft();
@@ -371,7 +374,8 @@ const HubHaccp = (function () {
     } catch (e) {
       err.textContent = e.message;
       btn.disabled = false; btn.textContent = "Надіслати перевірку";
-    }
+      if (fxOk) HubFx.busy(btn, false);
+    } finally { if (closeWait) closeWait(); }
   }
 
   async function resend(btn) {
