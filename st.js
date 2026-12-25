@@ -540,17 +540,18 @@ window.HubST = (function () {
     return { chip, hint };
   }
 
-  function woPart(it, i) {
-    if (it.wo) {
-      return `<span class="stl-wo-done">✓ ${esc(String(it.woAt || "").slice(0, 10))}</span>`;
-    }
-
-    if (canWO() && it.days !== null && it.days < 0) {
-      return `<button class="stl-wo" data-wo="${i}">✓ Списано</button>`;
-    }
-
-    return "";
+function woPart(it, i) {
+  if (it.wo) {
+    return `<span class="stl-wo-done">✓ ${esc(String(it.woAt || "").slice(0, 10))}</span>`;
   }
+
+  // Якщо товар позначений як відсутній — кнопку списання не показуємо
+  if (canWO() && !it.absent && it.days !== null && it.days < 0) {
+    return `<button class="stl-wo" data-wo="${i}">✓ Списано</button>`;
+  }
+
+  return "";
+}
 
   function absentPart(it, i) {
     if (it.absent) {
@@ -653,7 +654,7 @@ window.HubST = (function () {
   /* ---------- «Списано»: один раз, запис в аркуш ---------- */
   async function writeOff(i) {
     const it = items && items[i];
-    if (!it || it.wo || writing) return;
+    if (!it || it.wo || it.absent || writing) return;
 
     writing = true;
 
