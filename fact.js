@@ -81,6 +81,8 @@ const HubFact = (() => {
   const total = it => Math.max(0, round((isTob(it) ? it.tob : it.fact) + it.sending + it.pending));
   // Факт, який показуємо й рахуємо у відсотках
   const shown = it => isTob(it) && items.ct ? Math.max(0, round(total(items.ct) - total(it))) : total(it);
+  // купони й 3+1 вносяться як є (те, що особисто продали), без суми з початку доби
+  const NO_CASH = ["coupons", "promo31"];
   const apiKey = key => key === "ctnott" ? "tobacco" : key;
 
   function signature() {
@@ -94,7 +96,7 @@ const HubFact = (() => {
       return;
     }
     const rows = data.items.map(i => `<div class="fc-row" data-key="${esc(i.key)}">
-        <div class="fc-name">${esc(i.label)}<span class="fc-bar"><i></i></span>${i.key === "ctnott" ? `<div class="fc-tob mute"></div>` : ""}${data.shift === "08-00" ? `<div class="fc-cash"><span>${i.key === "ctnott" ? "Тютюн з каси:" : "З каси:"}</span>
+        <div class="fc-name">${esc(i.label)}<span class="fc-bar"><i></i></span>${i.key === "ctnott" ? `<div class="fc-tob mute"></div>` : ""}${data.shift === "08-00" && !NO_CASH.includes(i.key) ? `<div class="fc-cash"><span>${i.key === "ctnott" ? "Тютюн з каси:" : "З каси:"}</span>
           <input inputmode="decimal" data-cash placeholder="з початку доби" aria-label="${i.key === "ctnott" ? "Тютюн" : "З каси"} з початку доби: ${esc(i.label)}" autocomplete="off">
           <button type="button" class="btn sm alt" data-cashgo>Записати</button><span class="fc-cashnote"></span></div>` : ""}</div>
         <span class="fc-pct"></span>
