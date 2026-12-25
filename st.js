@@ -468,31 +468,19 @@ window.HubST = (function () {
   const nk = s => String(s || "").replace(/\s+/g, " ").trim().toLocaleLowerCase("uk");
   const same = (a, b) => (cn(a.code) && cn(a.code) === cn(b.code)) || nk(a.name) === nk(b.name);
 
-  const LF = {
-    active: i => !i.wo && (i.days === null || i.days >= 0),
-    expired: i => !i.wo && i.days !== null && i.days < 0,
-    written: i => i.wo,
-    all: () => true,
-    soon: i => !i.wo && i.days !== null && i.days >= 0 && i.days <= 3,
-    disc: i => !i.wo && !!(i.disc && i.disc.active)
-  };
+const LF = {
+  active: i => !i.wo && (i.days === null || i.days >= 0),
+  expired: i => i.days !== null && i.days < 0,
+  written: i => i.wo,
+  all: () => true,
+  soon: i => !i.wo && i.days !== null && i.days >= 0 && i.days <= 3,
+  disc: i => !i.wo && !!(i.disc && i.disc.active)
+};
 
-  const CHIPS = [
-    ["active", "Активні"],
-    ["expired", "Прострочені"],
-    ["disc", "Уцінка −20%"],
-    ["soon", "До 3 днів"],
-    ["written", "Списані"],
-    ["all", "Усі"]
-  ];
+const CHIPS = [["active", "Активні"], ["expired", "Протерміновані"], ["disc", "Уцінка −20%"], ["soon", "До 3 днів"], ["written", "Списані"], ["all", "Усі"]];
 
   const grp = it => it.wo ? 3 : it.days === null ? 1 : it.days < 0 ? 2 : 0;
-  const GROUP_TITLE = [
-    "Діючі, найближчий термін зверху",
-    "Без дати",
-    "Прострочені",
-    "Списані"
-  ];
+const GROUP_TITLE = ["Діючі, найближчий термін зверху", "Без дати", "Протерміновані", "Списані"];
 
   function order(a, b) {
     const ga = grp(a.it), gb = grp(b.it);
@@ -509,7 +497,7 @@ window.HubST = (function () {
 
     const d = it.days;
     if (d === null) return { t: "без дати", c: "" };
-    if (d < 0) return { t: "прострочено на " + (-d) + " дн", c: "bad" };
+    if (d < 0) return { t: "протерміновано на " + (-d) + " дн", c: "bad" };
     if (d === 0) return { t: "сьогодні", c: "bad" };
 
     return { t: d + " дн", c: d <= 3 ? "warn" : "ok" };
@@ -600,13 +588,7 @@ window.HubST = (function () {
       : '<div class="mute" style="padding:16px 0">' +
         (lquery
           ? "Нічого не знайдено"
-          : ({
-            expired: "Прострочених немає",
-            active: "Діючих записів немає",
-            disc: "Зараз немає товарів, які можна уцінити",
-            written: "Списаних немає",
-            soon: "Немає товарів із терміном до 3 днів"
-          })[lfilter] || "Нічого не знайдено") +
+          : ({ expired: "Протермінованих немає", active: "Діючих записів немає", disc: "Зараз немає товарів, які можна уцінити", written: "Списаних немає", soon: "Немає товарів із терміном до 3 днів" })[lfilter] || "Нічого не знайдено") +
         "</div>";
   }
 
