@@ -265,6 +265,15 @@ window.HubTasks = (function () {
   return {
     mount(el) { if (root !== el) { root = el; shell(); view = "manage"; filter = null; who = ""; open = null; } load(); },
     reset() { root = null; list = []; users = null; filter = null; who = ""; open = null; for (const k in cache) delete cache[k]; },
-    home: home
+    home: home,
+    async openTask(id) {
+      if (!root) return;
+      view = "manage";
+      filter = "all";
+      who = "";
+      open = String(id);
+      await load();
+      if (!list.some(t => String(t.id) === String(id))) { open = null; renderList(); }
+    }
   };
 })();

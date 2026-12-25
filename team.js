@@ -375,6 +375,11 @@ const HubTeam = (() => {
       render(); refresh();
     },
     home(el) { homeEl = el; el.onclick = onClick; render(); refresh(); },
+    async openPerson(name) {
+      if (!data) await refresh();
+      const person = data && data.people.find(p => String(p.name).trim() === String(name).trim());
+      if (person) open(person);
+    },
     reset() {
       version++;
       close();

@@ -58,6 +58,24 @@ h1{font-size:28px;margin:4px 0 4px;letter-spacing:-.5px}
 .hello>div{min-width:0}
 .hello h1{margin:0;overflow-wrap:anywhere}
 .hello .date{margin:0}
+.hello-tools{display:flex;align-items:center;gap:10px;flex:none}
+.hn-bell{position:relative;width:42px;height:42px;display:grid;place-items:center;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.hn-bell:active{background:var(--tint)}
+.hn-badge{position:absolute;right:-5px;top:-5px;min-width:19px;height:19px;padding:0 5px;display:inline-flex;align-items:center;justify-content:center;border-radius:99px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;line-height:19px}
+.hn-backdrop{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.42)}
+.hn-panel{position:fixed;z-index:81;top:0;right:0;bottom:0;width:min(460px,100%);display:flex;flex-direction:column;background:var(--card);color:var(--ink);box-shadow:-12px 0 36px rgba(0,0,0,.18);padding:calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom));overflow:hidden}
+.hn-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.hn-head h2{margin:0;font-size:21px}.hn-head small{color:var(--mute);font-size:12px}
+.hn-close{width:38px;height:38px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font-size:25px;line-height:1}
+.hn-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;color:var(--mute);font-size:13px}
+.hn-actions button{border:0;background:none;color:var(--brand);font:inherit;font-weight:700}
+.hn-list{overflow:auto;min-height:0;flex:1}
+.hn-item{width:100%;display:flex;gap:10px;align-items:flex-start;text-align:left;padding:13px 4px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit}
+.hn-item.unread{background:var(--tint)}.hn-dot{width:8px;height:8px;margin:6px 2px 0;border-radius:50%;background:transparent;flex:none}.hn-item.unread .hn-dot{background:var(--brand)}
+.hn-copy{display:flex;flex-direction:column;gap:4px;min-width:0}.hn-copy b{font-size:14px}.hn-copy span{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.hn-copy small{font-size:11px;color:var(--mute)}
+.hn-empty{padding:28px 8px;text-align:center;color:var(--mute);font-size:14px}
+.st-nav-badge{display:none;min-width:17px;height:17px;margin-left:5px;padding:0 4px;align-items:center;justify-content:center;border-radius:99px;background:var(--bad);color:#fff;font-size:10px;font-weight:800;line-height:17px;vertical-align:middle}
+@media (max-width:600px){.hn-panel{top:auto;left:0;right:0;bottom:0;width:100%;height:min(82vh,760px);border-radius:24px 24px 0 0;padding-top:18px}}
 .printbtn{flex:none;min-height:52px;border:0;border-radius:14px;padding:12px 20px;font-size:17px;font-weight:800;white-space:nowrap;background:var(--brand);color:var(--brand-ink);box-shadow:var(--shadow)}
 @media (max-width:440px){.hello h1{font-size:22px}.printbtn{padding:10px 12px;font-size:15px}}
 .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
@@ -202,6 +220,7 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
     <div class="sheet-bg" id="moreBg"></div>
     <div class="sheet-panel"><div class="sheet-grip"></div><div class="sheet-grid" id="moreGrid"></div></div>
   </div>
+  <div id="notification-root"></div>
 </section>
 
 <script src="config.js"></script>
@@ -210,15 +229,16 @@ select{width:100%;padding:14px;font-size:16px;border:2px solid var(--line);borde
 <script src="techcards.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="users.js"></script>
-<script src="st.js?v=4"></script>
-<script src="tasks.js"></script>
-<script src="team.js?v=3"></script>
+<script src="st.js?v=5"></script>
+<script src="tasks.js?v=1"></script>
+<script src="team.js?v=4"></script>
 <script src="fact.js?v=8"></script>
 <script src="factview.js?v=3"></script>
 <script src="chat.js?v=1"></script>
 <script src="klc.js?v=4"></script>
 <script src="haccp.js?v=3"></script>
 <script src="push.js?v=1"></script>
+<script src="notifications.js?v=1"></script>
 <script src="remind.js?v=3"></script>
 <script src="kpi.js?v=3"></script>
 <script src="fx.js?v=2"></script>
@@ -234,8 +254,35 @@ const KEY = "awogi_hub_token";
 const PHONE = Math.min(screen.width, screen.height) < 600;
 document.documentElement.classList.toggle("phone", PHONE);
 let token = null;
+let stBadgeTimer = null;
 try { token = localStorage.getItem(KEY); } catch (e) {}
 function setToken(t){ token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) {} }
+
+function updateSTBadge(count, visible) {
+  document.querySelectorAll("#stNavBadge").forEach(b => {
+    const n = Number(count) || 0;
+    b.textContent = n > 99 ? "99+" : String(n);
+    b.style.display = visible && n > 0 ? "inline-flex" : "none";
+  });
+}
+async function refreshSTBadge() {
+  try { const r = await api("stTodayBadge"); updateSTBadge(r.count, r.visible); }
+  catch (e) { updateSTBadge(0, false); }
+}
+function onSTBadgeVisibility() { if (!document.hidden) refreshSTBadge(); }
+function startSTBadgePolling() {
+  if (stBadgeTimer) clearInterval(stBadgeTimer);
+  refreshSTBadge();
+  stBadgeTimer = setInterval(() => { if (!document.hidden) refreshSTBadge(); }, 5 * 60 * 1000);
+  document.removeEventListener("visibilitychange", onSTBadgeVisibility);
+  document.addEventListener("visibilitychange", onSTBadgeVisibility);
+}
+function stopSTBadgePolling() {
+  if (stBadgeTimer) clearInterval(stBadgeTimer);
+  stBadgeTimer = null;
+  document.removeEventListener("visibilitychange", onSTBadgeVisibility);
+  updateSTBadge(0, false);
+}
 
 async function api(action, data) {
   const res = await fetch(API_URL, {
@@ -248,7 +295,7 @@ async function api(action, data) {
   return j.data;
 }
 
-function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubTechCards.reset(); HubUsers.reset(); HubST.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubRemind.reset(); HubKpi.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
+function authLost(){ setToken(null); if (window.Chat) Chat.hide(); HubPrint.reset(); HubGH.reset(); HubTechCards.reset(); HubUsers.reset(); HubST.reset(); HubTasks.reset(); HubTeam.reset(); HubKlc.reset(); HubHaccp.reset(); HubPush.reset(); HubNotifications.reset(); stopSTBadgePolling(); HubRemind.reset(); HubKpi.reset(); HubMHome.reset(); HubFact.reset(); HubFactView.reset(); closeMore(); show("login"); }
 
 // Менеджер АЗС бачить компактний перегляд плану й факту, решта вносить факт
 function factHome() {
@@ -354,7 +401,7 @@ function buildTabs() {
     const prim = PRIMARY.map(k => all.find(t => t[0] === k)).filter(Boolean);
     const rest = all.filter(t => !PRIMARY.includes(t[0]));
     $("#bnav").innerHTML = prim.map(([k, n]) =>
-      `<button data-k="${k}" aria-label="${n}"><span class="ic">${icon(k)}</span>${n}</button>`).join("") +
+      `<button data-k="${k}" aria-label="${n}"><span class="ic">${icon(k)}</span>${n}${k === "st" ? '<span id="stNavBadge" class="st-nav-badge"></span>' : ""}</button>`).join("") +
       // Чат тепер у «Ще», тож лічильник непрочитаних показується на цій кнопці
       `<button data-k="more" aria-label="Ще"><span class="ic">${icon("more")}</span>Ще` +
       `<span id="chatBadge" style="display:none" aria-label="Непрочитані повідомлення"></span></button>`;
@@ -372,6 +419,7 @@ function buildTabs() {
   // Комп'ютер: верхнє меню, як було
   $("#tabs").innerHTML = all.map(([k,n]) => k === "chat"
     ? `<button data-k="chat">${n}<span id="chatBadge" style="display:none" aria-label="Непрочитані повідомлення"></span></button>`
+    : k === "st" ? `<button data-k="st">${n}<span id="stNavBadge" class="st-nav-badge"></span></button>`
     : `<button data-k="${k}">${n}</button>`).join("");
   $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) openTab(b.dataset.k); };
 }
@@ -390,7 +438,7 @@ function renderShift() {
 
 function renderHome(h, user) {
   if (user.role === "менеджер азс") {
-    $("#tab-home").innerHTML = `<div class="hello"><div><p class="date">${VER ? "Оновлено " + esc(VER) : ""}</p></div></div><div id="home-mgr"></div>`;
+    $("#tab-home").innerHTML = `<div class="hello"><div><p class="date">${VER ? "Оновлено " + esc(VER) : ""}</p></div><div class="hello-tools">${HubNotifications.buttonHtml()}</div></div><div id="home-mgr"></div>`;
     renderShift();
     if (!$("#tab-home").classList.contains("hidden")) HubMHome.mount($("#home-mgr"));
     if (!$("#tab-shift").classList.contains("hidden")) openTab("shift");
@@ -399,6 +447,7 @@ function renderHome(h, user) {
   $("#tab-home").innerHTML = `
     <div class="hello">
       <div><p class="date">${VER ? "Оновлено " + esc(VER) : ""}</p></div>
+      <div class="hello-tools">${HubNotifications.buttonHtml()}</div>
     </div>
     <div id="home-fact"></div>
     <div class="grid">
@@ -427,10 +476,14 @@ async function enter() {
   buildTabs();
   if (window.Chat) Chat.init($("#tab-chat"));
   show("app");
+  startSTBadgePolling();
   HubVersion.mount($("#app-version-root"));
   HubPush.sync();
+  HubNotifications.mount($("#notification-root"));
   openTab("home");
   renderHome(await api("home"), me);
+  HubNotifications.refreshBadge();
+  HubNotifications.handleDeepLink();
 }
 
 async function boot() {

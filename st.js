@@ -342,7 +342,7 @@ window.HubST = (function () {
     <div style="height:84px"></div>
     <button class="stl-fab" data-go="add" aria-label="Додати товар">${ICON_PLUS}<span>Додати</span></button>`;
 
-  let items = null, lfilter = "active", lquery = "", hist = null;
+  let items = null, todayItems = null, todayCanCheck = false, lfilter = "active", lquery = "", hist = null;
   let recentlyWritten = new Set();
 
   (function listCss() {
@@ -379,6 +379,7 @@ window.HubST = (function () {
       .stl-absent:disabled{opacity:.5}
       .stl-absent-done{font-size:12px;font-weight:800;color:var(--warn);white-space:nowrap}
       .stl-absent-by{font-size:11px;color:var(--mute);white-space:nowrap}
+      .stl-today{align-items:center}.stl-today .stl-side{gap:6px}.stl-today .stl-wo,.stl-today .stl-absent{min-width:92px;padding:7px 10px}
       .stl-h{padding:10px 0 2px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
       .stl-fab{position:fixed;right:16px;bottom:24px;z-index:15;display:flex;align-items:center;gap:8px;border:0;border-radius:99px;padding:13px 20px 13px 16px;font-weight:800;font-size:15px;background:var(--brand);color:var(--brand-ink);box-shadow:0 8px 22px rgba(13,127,102,.38),0 2px 6px rgba(20,40,70,.2);-webkit-tap-highlight-color:transparent}
       .stl-fab:active{transform:scale(.97)}
@@ -474,6 +475,7 @@ window.HubST = (function () {
   const same = (a, b) => (cn(a.code) && cn(a.code) === cn(b.code)) || nk(a.name) === nk(b.name);
 
   const LF = {
+    today: () => false,
     active: i => !i.wo && (i.days === null || i.days >= 0),
     expired: i => i.days !== null && i.days < 0,
     absent: i => !!i.absent,
@@ -484,6 +486,7 @@ window.HubST = (function () {
   };
 
   const CHIPS = [
+    ["today", "Сьогодні"],
     ["active", "Активні"],
     ["expired", "Протерміновані"],
     ["absent", "Відсутні"],
@@ -592,13 +595,23 @@ function woPart(it, i) {
   function renderList() {
     if (!items || !root) return;
 
-    const cnt = f => items.filter(LF[f]).length;
+    const cnt = f => f === "today" ? (todayItems && todayCanCheck ? todayItems.length : "") : items.filter(LF[f]).length;
 
     q("stChips").innerHTML = CHIPS.map(([k, n]) =>
       `<button class="stl-chip${lfilter === k ? " on" : ""}" data-lf="${k}">${n} (${cnt(k)})</button>`
     ).join("");
 
     const w = lquery.toLocaleLowerCase("uk");
+
+    if (lfilter === "today") {
+      const shownToday = (todayItems || []).filter(it =>
+        !w || it.name.toLocaleLowerCase("uk").includes(w) || String(it.code || "").toLowerCase().includes(w)
+      );
+      q("stRows").innerHTML = shownToday.length
+        ? shownToday.map((it, i) => todayRowHtml(it, i)).join("")
+        : `<div class="mute" style="padding:16px 0">${todayItems ? "Усі товари перевірені. Дякуємо!" : "Завантаження…"}</div>`;
+      return;
+    }
 
     const shown = items.map((it, i) => ({ it, i })).filter(x =>
       (LF[lfilter](x.it) || recentlyWritten.has(String(x.it.row))) &&
@@ -626,6 +639,58 @@ function woPart(it, i) {
         "</div>";
   }
 
+  function todayRowHtml(it, i) {
+    return `<div class="stl stl-today">
+      <div class="stl-main"><b>${esc(it.name)}</b>
+        <div class="stl-sub">${it.code ? esc(it.code) + " · " : ""}Облік: ${esc(it.qty)} шт. · Термін: ${dmy(it.date)}</div>
+        ${it.wo ? '<div class="stl-hint off">Раніше позначено як списаний</div>' : ""}
+        ${it.absent ? '<div class="stl-hint off">Раніше позначено як відсутній</div>' : ""}
+      </div>
+      ${todayCanCheck ? `<div class="stl-side"><button class="stl-wo" data-today-yes="${i}">Є</button>
+        <button class="stl-absent" data-today-absent="${i}">Відсутній</button></div>` : ""}
+    </div>`;
+  }
+
+  async function loadToday() {
+    todayItems = null;
+    todayCanCheck = false;
+    renderList();
+    try {
+      const result = await api("stTodayList");
+      todayItems = Array.isArray(result) ? result : (Array.isArray(result.items) ? result.items : []);
+      todayCanCheck = !!(result && result.canCheck);
+      if (window.updateSTBadge) updateSTBadge(todayItems.length, todayCanCheck);
+      if (!todayCanCheck && window.ME && ME.role === "оператор") lmsg("Перегляд доступний, але позначати товари можна лише під час своєї зміни та до 08:30 після нічної зміни.", true);
+      renderList();
+    } catch (e) {
+      todayItems = []; todayCanCheck = false;
+      if (window.updateSTBadge) updateSTBadge(0, false);
+      lmsg("Не вдалося завантажити перевірку: " + e.message, true);
+      renderList();
+    }
+  }
+
+  async function checkToday(index, result) {
+    const it = todayItems && todayItems[index];
+    if (!it || writing) return;
+    let actualQty = 0;
+    if (result === "Є") {
+      const raw = prompt(`Фактична кількість товару «${it.name}»?`, String(it.qty));
+      if (raw === null) return;
+      actualQty = Number(String(raw).replace(",", "."));
+      if (!Number.isFinite(actualQty) || actualQty <= 0) return lmsg("Вкажіть фактичну кількість більше нуля", true);
+    } else if (!confirm(`Підтвердити, що товар «${it.name}» фактично відсутній?`)) return;
+
+    writing = true;
+    try {
+      await api("stTodayCheck", { recordId: it.recordId, result: result, actualQty: actualQty });
+      lmsg(`Перевірку збережено: ${it.name} — ${result === "Є" ? actualQty + " шт." : "відсутній"}.`, false);
+      await loadToday();
+      if (window.HubNotifications) HubNotifications.refreshBadge();
+    } catch (e) { lmsg(e.message, true); }
+    writing = false;
+  }
+
   async function loadList() {
     lmsg("");
 
@@ -635,7 +700,7 @@ function woPart(it, i) {
 
     try {
       items = await api("stList");
-      refreshView();
+      if (lfilter === "today") await loadToday(); else refreshView();
     } catch (e) {
       if (root && !items) {
         q("stRows").innerHTML = '<div class="mute" style="padding:16px 0">' + esc(e.message) + "</div>";
@@ -826,6 +891,16 @@ function woPart(it, i) {
   }
 
   return {
+    openToday() {
+      if (!root) return;
+      lfilter = "today";
+      go("list");
+    },
+    openDiscounts() {
+      if (!root) return;
+      lfilter = "disc";
+      go("list");
+    },
     mount(el) {
       if (root !== el) {
         root = el;
@@ -850,10 +925,14 @@ function woPart(it, i) {
         q("stReload").onclick = loadList;
 
         root.addEventListener("click", e => {
-          const b = e.target.closest("[data-wo],[data-absent],[data-go],[data-lf],[data-hist]");
+          const b = e.target.closest("[data-wo],[data-absent],[data-today-yes],[data-today-absent],[data-go],[data-lf],[data-hist]");
           if (!b) return;
 
-          if (b.dataset.wo !== undefined) {
+          if (b.dataset.todayYes !== undefined) {
+            checkToday(Number(b.dataset.todayYes), "Є");
+          } else if (b.dataset.todayAbsent !== undefined) {
+            checkToday(Number(b.dataset.todayAbsent), "Відсутній");
+          } else if (b.dataset.wo !== undefined) {
             writeOff(Number(b.dataset.wo));
           } else if (b.dataset.absent !== undefined) {
             markAbsent(Number(b.dataset.absent));
@@ -862,7 +941,7 @@ function woPart(it, i) {
           } else if (b.dataset.lf) {
             if (lfilter !== b.dataset.lf) recentlyWritten.clear();
             lfilter = b.dataset.lf;
-            renderList();
+            if (lfilter === "today") loadToday(); else renderList();
           } else {
             openHist(Number(b.dataset.hist));
           }
@@ -882,6 +961,8 @@ function woPart(it, i) {
       catalog = null;
       recent = [];
       items = null;
+      todayItems = null;
+      todayCanCheck = false;
       hist = null;
       lfilter = "active";
       lquery = "";
