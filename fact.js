@@ -89,7 +89,7 @@ const HubFact = (() => {
       return;
     }
     const rows = data.items.map(i => {
-      const cashRow = data.shift === "08-00" && !NO_CASH.includes(i.key);
+      const cashRow = !NO_CASH.includes(i.key); // поле «каса» для всіх змін: перезаписує факт (для 08-00 віднімає нічну частину)
       const tob = i.key === "ctnott";
       const label = cashRow ? (tob ? "тютюн: каса" : "каса") : (tob ? "тютюн" : "1");
       return `<div class="fc-row${cashRow ? " fc-cashrow" : ""}" data-key="${esc(i.key)}">
@@ -151,12 +151,14 @@ const HubFact = (() => {
       row.querySelector(".fc-left").classList.toggle("fc-ok", left === null || left <= 0);
     });
     el.querySelectorAll(".fc-pick button").forEach(b => b.classList.toggle("on", b.dataset.date === data.date && b.dataset.shift === data.shift));
-    if (data.shift === "08-00" && data.base) {
+    {
       el.querySelectorAll(".fc-row[data-key]").forEach(row => {
         const note = row.querySelector(".fc-cashnote");
-        const baseVal = row.dataset.key === "ctnott" ? data.base.tobacco : data.base[row.dataset.key];
+        const baseVal = data.base ? (row.dataset.key === "ctnott" ? data.base.tobacco : data.base[row.dataset.key]) : 0;
         const itx = items[row.dataset.key];
-        if (note && itx) note.textContent = "каса зараз: " + show(round(total(itx) + (baseVal || 0))) + " · ніч: " + show(baseVal || 0);
+        if (note && itx) note.textContent = data.base
+          ? "каса зараз: " + show(round(total(itx) + (baseVal || 0))) + " · ніч: " + show(baseVal || 0)
+          : "записано: " + show(total(itx));
       });
     }
     const info = el.querySelector(".fc-sentinfo");
