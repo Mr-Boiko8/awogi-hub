@@ -1,8 +1,14 @@
-// st.js: вкладка СТ. Код, назва або сканування штрихкоду, кількість, кінцевий термін, примітка.
+// st.js: вкладка СТ. Одразу список термінів придатності; кнопка «Додати» (код, назва або сканування
+// штрихкоду, кількість, кінцевий термін, примітка); «Списано» для протермінованого (менеджер / адмін);
+// значок уцінки −20% за правилами з аркуша; історія по товару.
 window.HubST = (function () {
-  let root = null, catalog = null, recent = [], sending = false;
+  let root = null, catalog = null, recent = [], sending = false, writing = false;
   const q = id => root.querySelector("#" + id);
   const digits = s => String(s || "").replace(/\D/g, "").replace(/^0+/, "");
+  const canWO = () => !!(window.ME && (ME.role === "менеджер азс" || ME.role === "адмін"));
+
+  const ICON_PLUS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  const ICON_REF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg>';
 
   const HTML = `
     <div class="card">
@@ -186,50 +192,79 @@ window.HubST = (function () {
       `<div class="shift"><span>${esc(r.name)}${r.note ? ' <span class="mute">(' + esc(r.note) + ")</span>" : ""}</span><span class="mute">${esc(r.qty)} шт · до ${esc(r.date.split("-").reverse().join("."))}</span></div>`).join("") + "</div>" : "";
   }
 
-  /* ---------- меню та список термінів ---------- */
-  const MENU = `<div id="stMenu">
-      <h1>СТ</h1>
-      <button class="btn" data-go="add" style="margin-top:14px">Додати термін придатності</button>
-      <button class="btn alt" data-go="list" style="margin-top:12px">Список термінів придатності</button>
-    </div>`;
-  const BACK = '<button class="btn sm alt" data-go="menu" style="margin-bottom:14px">← Назад</button>';
-  const LIST_SHELL = `${BACK}
-    <div class="team-head" style="margin-bottom:10px"><h1 style="margin:0">Терміни придатності</h1><button class="btn sm alt" id="stReload">Оновити</button></div>
+  /* ---------- список термінів (головний екран вкладки) ---------- */
+  const BACK = '<button class="btn sm alt" data-go="list" style="margin-bottom:14px">← До списку</button>';
+  const LIST_SHELL = `
+    <div class="stl-head"><h1 class="stl-title">Терміни придатності</h1>
+      <button class="stl-ref" id="stReload" aria-label="Оновити" title="Оновити">${ICON_REF}</button></div>
     <input id="stSearch" placeholder="Пошук за назвою або кодом" autocomplete="off">
     <div class="stl-chips" id="stChips"></div>
-    <div class="err" id="stListMsg" role="status" style="margin:6px 0;min-height:0"></div>
-    <div class="card" id="stRows" style="padding:4px 16px"></div>`;
-  let items = null, lfilter = "active", lquery = "";
+    <div class="err" id="stListMsg" role="status" style="margin:4px 0;min-height:0"></div>
+    <div class="card stl-card" id="stRows"></div>
+    <div style="height:84px"></div>
+    <button class="stl-fab" data-go="add" aria-label="Додати товар">${ICON_PLUS}<span>Додати</span></button>`;
+  let items = null, lfilter = "active", lquery = "", hist = null;
 
   (function listCss() {
     const st = document.createElement("style");
     st.textContent = `
-      .stl-chips{display:flex;gap:8px;overflow-x:auto;margin:12px 0 6px;scrollbar-width:none}
-      .stl-chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:99px;padding:9px 14px;font-weight:600}
+      .stl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+      .stl-title{font-size:20px;margin:0;letter-spacing:-.3px}
+      .stl-ref{flex:none;width:40px;height:40px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+      .stl-ref:active{background:var(--tint)}
+      .stl-chips{display:flex;gap:8px;overflow-x:auto;margin:10px 0 4px;scrollbar-width:none}
+      .stl-chips::-webkit-scrollbar{display:none}
+      .stl-chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:99px;padding:7px 12px;font-weight:600;font-size:14px}
       .stl-chip.on{background:var(--tint);color:var(--brand);border-color:var(--brand)}
-      .stl{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}
+      .stl-card{padding:2px 14px}
+      .stl{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);cursor:pointer;-webkit-tap-highlight-color:transparent}
       .stl:first-child{border-top:0}
       .stl-main{min-width:0}
-      .stl-main b{overflow-wrap:anywhere}
-      .stl-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
-      .stl-d{font-weight:800;font-size:15px;white-space:nowrap}
-      .stl-d.ok{color:var(--ok)}.stl-d.warn{color:var(--warn)}.stl-d.bad{color:var(--bad)}
-      .stl-h{padding:12px 0 4px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
-      .stl-disc{border:1px solid var(--line);background:transparent;color:var(--mute);border-radius:99px;padding:6px 12px;font-weight:700;font-size:14px}
-      .stl-disc.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}`;
+      .stl-main b{font-size:14px;line-height:1.25;font-weight:600;overflow-wrap:anywhere}
+      .stl-sub{font-size:12px;line-height:1.3;color:var(--mute);margin-top:1px;overflow-wrap:anywhere}
+      .stl-hint{font-size:12px;line-height:1.3;font-weight:700;margin-top:2px}
+      .stl-hint.on{color:var(--ok)}.stl-hint.off{color:var(--warn)}
+      .stl-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+      .stl-d{font-weight:800;font-size:13px;white-space:nowrap;line-height:1.2}
+      .stl-d.ok{color:var(--ok)}.stl-d.warn{color:var(--warn)}.stl-d.bad{color:var(--bad)}.stl-d.wo{color:var(--mute);font-weight:700}
+      .stl-dc{font-size:12px;font-weight:800;border-radius:99px;padding:2px 9px;border:1px solid;line-height:1.35;white-space:nowrap}
+      .stl-dc.off{color:var(--warn);border-color:var(--warn)}
+      .stl-dc.on{background:var(--ok);border-color:var(--ok);color:#fff}
+      .stl-wo{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:99px;padding:4px 11px;font-weight:700;font-size:12px}
+      .stl-wo:active{background:var(--tint)}
+      .stl-wo:disabled{opacity:.5}
+      .stl-wo-done{font-size:12px;color:var(--mute);white-space:nowrap}
+      .stl-h{padding:10px 0 2px;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+      .stl-fab{position:fixed;right:16px;bottom:24px;z-index:15;display:flex;align-items:center;gap:8px;border:0;border-radius:99px;padding:13px 20px 13px 16px;font-weight:800;font-size:15px;background:var(--brand);color:var(--brand-ink);box-shadow:0 8px 22px rgba(13,127,102,.38),0 2px 6px rgba(20,40,70,.2);-webkit-tap-highlight-color:transparent}
+      .stl-fab:active{transform:scale(.97)}
+      .phone .stl-fab{bottom:calc(86px + env(safe-area-inset-bottom))}
+      .sth-sum{font-size:13px;color:var(--mute);margin:2px 0 4px}
+      .sth-rule{display:inline-block;margin-top:8px;font-size:12px;font-weight:700;color:var(--warn);border:1px solid var(--warn);border-radius:99px;padding:3px 10px}
+      .sth-rec{padding:9px 0;border-top:1px solid var(--line)}
+      .sth-rec:first-child{border-top:0}
+      .sth-rh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+      .sth-rh b{font-size:14px}
+      .sth-line{font-size:12px;line-height:1.35;color:var(--mute)}`;
     document.head.appendChild(st);
   })();
 
   const dmy = iso => iso ? iso.split("-").reverse().join(".") : "—";
   const lmsg = (t, bad) => { const m = q("stListMsg"); if (m) { m.textContent = t; m.style.color = bad ? "var(--warn)" : "var(--ok)"; } };
+  const cn = s => String(s || "").trim().replace(/^0+/, "");
+  const nk = s => String(s || "").replace(/\s+/g, " ").trim().toLocaleLowerCase("uk");
+  const same = (a, b) => (cn(a.code) && cn(a.code) === cn(b.code)) || nk(a.name) === nk(b.name);
+
   const LF = {
-    active: i => i.days === null || i.days >= 0,   // діючі: не прострочені (без дати теж тут, внизу)
-    expired: i => i.days !== null && i.days < 0,
+    active: i => !i.wo && (i.days === null || i.days >= 0),
+    expired: i => !i.wo && i.days !== null && i.days < 0,
+    written: i => i.wo,
     all: () => true,
-    soon: i => i.days !== null && i.days >= 0 && i.days <= 3, disc: i => i.discount };
-  // Групи: 0 діючі (найближчий термін першим), 1 без дати, 2 прострочені (щойно вийшов термін першими)
-  const grp = it => it.days === null ? 1 : it.days < 0 ? 2 : 0;
-  const GROUP_TITLE = ["Діючі, найближчий термін зверху", "Без дати", "Прострочені"];
+    soon: i => !i.wo && i.days !== null && i.days >= 0 && i.days <= 3,
+    disc: i => !i.wo && !!(i.disc && i.disc.active) };
+  const CHIPS = [["active", "Активні"], ["expired", "Прострочені"], ["disc", "Уцінка −20%"], ["soon", "До 3 днів"], ["written", "Списані"], ["all", "Усі"]];
+  // Групи: 0 діючі (найближчий термін першим), 1 без дати, 2 прострочені (щойно вийшов термін першими), 3 списані
+  const grp = it => it.wo ? 3 : it.days === null ? 1 : it.days < 0 ? 2 : 0;
+  const GROUP_TITLE = ["Діючі, найближчий термін зверху", "Без дати", "Прострочені", "Списані"];
   function order(a, b) {
     const ga = grp(a.it), gb = grp(b.it);
     if (ga !== gb) return ga - gb;
@@ -239,56 +274,128 @@ window.HubST = (function () {
     return byName;
   }
 
-  function dayInfo(d) {
+  function dayInfo(it) {
+    if (it.wo) return { t: "списано", c: "wo" };
+    const d = it.days;
     if (d === null) return { t: "без дати", c: "" };
     if (d < 0) return { t: "прострочено на " + (-d) + " дн", c: "bad" };
     if (d === 0) return { t: "сьогодні", c: "bad" };
     return { t: d + " дн", c: d <= 3 ? "warn" : "ok" };
   }
 
+  // Значок й підказка уцінки: лише для непрострочених і несписаних
+  function discParts(it) {
+    if (!it.disc || it.wo || it.days === null || it.days < 0) return { chip: "", hint: "" };
+    const p = it.disc.pct, on = it.disc.active;
+    const chip = `<span class="stl-dc ${on ? "on" : "off"}">−${p}%${on ? " ✓" : ""}</span>`;
+    const hint = on ? `<div class="stl-hint on">Можна клеїти −${p}%</div>`
+      : it.disc.days !== null ? `<div class="stl-hint off">−${p}% за ${it.disc.days} дн до кінця</div>` : "";
+    return { chip, hint };
+  }
+
+  function woPart(it, i) {
+    if (it.wo) return `<span class="stl-wo-done">✓ ${esc(String(it.woAt).slice(0, 5))}</span>`;
+    if (canWO() && it.days !== null && it.days < 0) return `<button class="stl-wo" data-wo="${i}">✓ Списано</button>`;
+    return "";
+  }
+
+  function rowHtml(it, i) {
+    const d = dayInfo(it), dp = discParts(it);
+    const sub = (it.code ? esc(it.code) + " · " : "") + esc(it.qty) + " шт · до " + dmy(it.date) + (it.note ? " · " + esc(it.note) : "") +
+      (it.wo && it.woBy ? " · списав " + esc(it.woBy.split(" ")[0]) : "");
+    return `<div class="stl" data-hist="${i}"><div class="stl-main"><b>${esc(it.name)}</b>
+      <div class="stl-sub">${sub}</div>${dp.hint}</div>
+      <div class="stl-side"><span class="stl-d ${d.c}">${d.t}</span>${dp.chip}${woPart(it, i)}</div></div>`;
+  }
+
   function renderList() {
-    if (!items) return;
+    if (!items || !root) return;
     const cnt = f => items.filter(LF[f]).length;
-    q("stChips").innerHTML = [["active", "Активні"], ["expired", "Прострочені"], ["all", "Усі разом"], ["soon", "До 3 днів"], ["disc", "Зі знижкою"]]
-      .map(([k, n]) => `<button class="stl-chip${lfilter === k ? " on" : ""}" data-lf="${k}">${n} (${cnt(k)})</button>`).join("");
+    q("stChips").innerHTML = CHIPS.map(([k, n]) => `<button class="stl-chip${lfilter === k ? " on" : ""}" data-lf="${k}">${n} (${cnt(k)})</button>`).join("");
     const w = lquery.toLocaleLowerCase("uk");
     const shown = items.map((it, i) => ({ it, i })).filter(x => LF[lfilter](x.it) &&
       (!w || x.it.name.toLocaleLowerCase("uk").includes(w) || x.it.code.toLowerCase().includes(w)))
       .sort(order);
-    const titles = lfilter === "all" || lfilter === "disc"; // у змішаних списках показуємо назви груп
+    const titles = lfilter === "all"; // у змішаному списку показуємо назви груп
     let lastGroup = -1;
     q("stRows").innerHTML = shown.length ? shown.map(({ it, i }) => {
-      const d = dayInfo(it.days);
       let head = "";
       if (titles && grp(it) !== lastGroup) { lastGroup = grp(it); head = `<div class="stl-h">${GROUP_TITLE[lastGroup]}</div>`; }
-      return head + `<div class="stl"><div class="stl-main"><b>${esc(it.name)}</b>
-        <div class="mute">${it.code ? esc(it.code) + " · " : ""}${esc(it.qty)} шт · до ${dmy(it.date)}${it.note ? " · " + esc(it.note) : ""}</div></div>
-        <div class="stl-side"><span class="stl-d ${d.c}">${d.t}</span>
-        <button class="stl-disc${it.discount ? " on" : ""}" data-disc="${i}" aria-pressed="${it.discount}">−20%</button></div></div>`;
-    }).join("") : '<div class="mute" style="padding:16px 0">' + (lquery ? "Нічого не знайдено" : lfilter === "expired" ? "Прострочених немає" : lfilter === "active" ? "Діючих записів немає" : "Нічого не знайдено") + "</div>";
+      return head + rowHtml(it, i);
+    }).join("") : '<div class="mute" style="padding:16px 0">' + (lquery ? "Нічого не знайдено" :
+      ({ expired: "Прострочених немає", active: "Діючих записів немає", disc: "Зараз немає товарів, які можна уцінити", written: "Списаних немає", soon: "Немає товарів із терміном до 3 днів" })[lfilter] || "Нічого не знайдено") + "</div>";
   }
 
   async function loadList() {
     lmsg("");
     if (!items) q("stRows").innerHTML = '<div class="mute" style="padding:16px 0">Завантаження…</div>';
-    try { items = await api("stList"); renderList(); }
-    catch (e) { q("stRows").innerHTML = '<div class="mute" style="padding:16px 0">' + esc(e.message) + "</div>"; }
+    try { items = await api("stList"); refreshView(); }
+    catch (e) { if (root && !items) q("stRows").innerHTML = '<div class="mute" style="padding:16px 0">' + esc(e.message) + "</div>"; else lmsg(e.message, true); }
   }
 
-  async function toggleDisc(i) {
-    const it = items[i], on = !it.discount;
-    it.discount = on; renderList();
-    try { await api("stDiscount", { row: it.row, name: it.name, on: on }); }
-    catch (e) { it.discount = !on; renderList(); lmsg(e.message, true); }
+  function refreshView() {
+    if (!root) return;
+    if (!q("stHistView").classList.contains("hidden")) renderHist(); else renderList();
   }
 
-  function go(view) {
+  /* ---------- «Списано»: один раз, запис в аркуш ---------- */
+  async function writeOff(i) {
+    const it = items && items[i];
+    if (!it || it.wo || writing) return;
+    writing = true;
+    const prev = { wo: it.wo, woBy: it.woBy, woAt: it.woAt };
+    const nowTxt = (() => { const d = new Date(), p = n => String(n).padStart(2, "0"); return p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes()); })();
+    it.wo = true; it.woBy = (window.ME && ME.name) || ""; it.woAt = nowTxt; refreshView();   // одразу показуємо результат
+    try {
+      const r = await api("stWriteOff", { row: it.row, name: it.name });
+      if (r) { it.woBy = r.by || it.woBy; it.woAt = r.at || it.woAt; }
+    } catch (e) { it.wo = prev.wo; it.woBy = prev.woBy; it.woAt = prev.woAt; lmsg(e.message, true); }
+    writing = false; refreshView();
+  }
+
+  /* ---------- історія товару ---------- */
+  function renderHist() {
+    const box = q("stHistView");
+    const recs = items.map((it, i) => ({ it, i })).filter(x => same(x.it, hist))
+      .sort((a, b) => (b.it.date || "").localeCompare(a.it.date || "") || b.it.row - a.it.row);
+    const first = recs[0] && recs[0].it;
+    const name = first ? first.name : hist.name;
+    const code = (recs.find(x => x.it.code) || { it: hist }).it.code;
+    const wo = recs.filter(x => x.it.wo).length;
+    const rule = (recs.find(x => x.it.disc) || { it: {} }).it.disc;
+    box.innerHTML = BACK + `<h1 class="stl-title" style="margin-bottom:2px">${esc(name)}</h1>
+      <div class="sth-sum">${code ? "Код " + esc(code) + " · " : ""}записів: ${recs.length}${wo ? " · списано: " + wo : ""}</div>
+      ${rule ? `<span class="sth-rule">Уцінка −${rule.pct}%${rule.days !== null ? " за " + rule.days + " дн до кінця" : ""}</span>` : ""}
+      <div class="card stl-card" style="margin-top:12px">${recs.length ? recs.map(({ it, i }) => {
+        const d = dayInfo(it), dp = discParts(it);
+        return `<div class="sth-rec"><div class="sth-rh"><b>до ${dmy(it.date)}</b><span class="stl-d ${d.c}">${d.t}</span></div>
+          <div class="sth-line">${esc(it.qty)} шт${it.note ? " · " + esc(it.note) : ""}</div>
+          <div class="sth-line">Внесено ${esc(it.added || "—")}${it.who ? " · " + esc(it.who) : ""}</div>
+          ${it.wo ? `<div class="sth-line">Списано ${esc(it.woAt || "")}${it.woBy ? " · " + esc(it.woBy) : ""}</div>` : ""}
+          ${dp.hint}${woPart(it, i) ? `<div style="margin-top:6px">${woPart(it, i)}</div>` : ""}</div>`;
+      }).join("") : '<div class="mute" style="padding:14px 0">Записів немає</div>'}</div>`;
+  }
+
+  function openHist(i) {
+    const it = items && items[i];
+    if (!it) return;
+    hist = { code: it.code, name: it.name };
+    go("hist");
+  }
+
+  function go(view, opts) {
+    opts = opts || {};
     if (view !== "add") stopScan();
-    q("stMenu").classList.toggle("hidden", view !== "menu");
-    q("stAddView").classList.toggle("hidden", view !== "add");
     q("stListView").classList.toggle("hidden", view !== "list");
+    q("stAddView").classList.toggle("hidden", view !== "add");
+    q("stHistView").classList.toggle("hidden", view !== "hist");
     if (view === "add" && !catalog) loadCatalog();
-    if (view === "list") { lfilter = "active"; lquery = ""; q("stSearch").value = ""; if (items) renderList(); loadList(); }
+    if (view === "list") {
+      if (opts.fresh) { lfilter = "active"; lquery = ""; q("stSearch").value = ""; }
+      if (items) renderList();
+      loadList();
+    }
+    if (view === "hist") renderHist();
     window.scrollTo(0, 0);
   }
 
@@ -296,7 +403,7 @@ window.HubST = (function () {
     mount(el) {
       if (root !== el) {
         root = el;
-        root.innerHTML = MENU + `<div id="stAddView" class="hidden">${BACK}${HTML}</div><div id="stListView" class="hidden">${LIST_SHELL}</div>`;
+        root.innerHTML = `<div id="stListView">${LIST_SHELL}</div><div id="stAddView" class="hidden">${BACK}${HTML}</div><div id="stHistView" class="hidden"></div>`;
         q("stName").addEventListener("input", onName);
         q("stCode").addEventListener("input", onCode);
         q("stBar").addEventListener("input", onBarcode);
@@ -306,14 +413,16 @@ window.HubST = (function () {
         q("stSearch").addEventListener("input", e => { lquery = e.target.value.trim(); renderList(); });
         q("stReload").onclick = loadList;
         root.addEventListener("click", e => {
-          const b = e.target.closest("[data-go],[data-lf],[data-disc]"); if (!b) return;
-          if (b.dataset.go) go(b.dataset.go);
+          // closest повертає найближчий елемент: кнопка «Списано» всередині рядка спрацьовує раніше за відкриття історії
+          const b = e.target.closest("[data-wo],[data-go],[data-lf],[data-hist]"); if (!b) return;
+          if (b.dataset.wo !== undefined) writeOff(Number(b.dataset.wo));
+          else if (b.dataset.go) go(b.dataset.go);
           else if (b.dataset.lf) { lfilter = b.dataset.lf; renderList(); }
-          else toggleDisc(Number(b.dataset.disc));
+          else openHist(Number(b.dataset.hist));
         });
       }
-      go("menu");
+      go("list", { fresh: true });
     },
-    reset() { if (root) { stopScan(); root.innerHTML = ""; root = null; } catalog = null; recent = []; items = null; lfilter = "active"; lquery = ""; }
+    reset() { if (root) { stopScan(); root.innerHTML = ""; root = null; } catalog = null; recent = []; items = null; hist = null; lfilter = "active"; lquery = ""; writing = false; }
   };
 })();
